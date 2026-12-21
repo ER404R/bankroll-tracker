@@ -2,6 +2,8 @@ import 'dart:math';
 
 import 'package:uuid/uuid.dart';
 
+import 'staking.dart';
+
 // Stored legacy values remain readable for migration and existing records.
 const kinds = [
   'Cash Game',
@@ -109,7 +111,8 @@ class Entry {
   bool get poker => kinds.take(3).contains(kind);
   int get invested => n('buyIn') + n('rebuyCost');
   int capital({bool truePerformance = true}) => truePerformance
-      ? invested * (10000 - n('soldBp')) ~/ 10000 + n('stakingBoughtCost')
+      ? invested * (10000 - effectiveSoldBp(this)) ~/ 10000 +
+            n('stakingBoughtCost')
       : invested;
   int get transfer => kind == 'Auszahlung'
       ? -n('transfer').abs()
@@ -131,7 +134,12 @@ class Entry {
     if (!session) return rawProfit;
     final base = rawProfit - (truePerformance ? n('expenses') : 0);
     return truePerformance
-        ? (base * (10000 - n('soldBp')) ~/ 10000) +
+        ? stakedProfit(
+            base: base,
+            soldBp: effectiveSoldBp(this),
+            rebuyShare: stakingRebuyShare(this),
+            rebuys: n('rebuyCost'),
+          ) +
               n('stakingSettlement') +
               n('stakingBoughtReturn') -
               n('stakingBoughtCost')
@@ -184,6 +192,7 @@ class Entry {
     if (n('soldBp') < 0 || n('soldBp') > 10000) {
       throw const FormatException('Anteile müssen zwischen 0 und 100 % liegen');
     }
+    backerSharesBp(this); // Σ shareBp ≤ 10000, per-share bounds.
     if (n('players') > 0 && n('placement') > n('players')) {
       throw const FormatException('Platzierung über Spieleranzahl');
     }
@@ -201,6 +210,10 @@ class Totals {
   );
   int get balanceEffect =>
       entries.fold(0, (n, e) => n + e.profit(truePerformance: truePerformance));
+  /// Open staking entries stay visible but count 0 here until finalized.
+  int get settledStakingNet => entries
+      .where((e) => e.kind == 'Staking' && !isStakingOpen(e))
+      .fold(0, (n, e) => n + stakingNet(e));
   int get invested => sessions.fold(
     0,
     (n, e) => n + e.capital(truePerformance: truePerformance),
