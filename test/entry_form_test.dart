@@ -141,7 +141,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(repo.saved, hasLength(1));
       expect(repo.saved.single.n('reportedDurationSeconds'), 3845);
-      expect(find.text('formError'), findsNothing);
+      expect(find.byKey(const ValueKey('formError')), findsNothing);
     },
   );
 

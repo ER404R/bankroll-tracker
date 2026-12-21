@@ -123,7 +123,13 @@ class Entry {
   int get invested => n('buyIn') + n('rebuyCost');
   int capital({bool truePerformance = true}) => truePerformance
       ? invested * (10000 - effectiveSoldBp(this)) ~/ 10000 +
-            n('stakingBoughtCost')
+            n('stakingBoughtCost') +
+            // When rebuy share is off the rebuy is entirely my money, so add
+            // back the backer share of my own rebuy to my capital (keeps ROI
+            // denominator consistent with profit()).
+            (stakingRebuyShare(this)
+                ? 0
+                : effectiveSoldBp(this) * n('rebuyCost') ~/ 10000)
       : invested;
   int get transfer => kind == 'Auszahlung'
       ? -n('transfer').abs()

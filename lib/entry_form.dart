@@ -805,7 +805,13 @@ class _EntryFormState extends State<EntryForm> {
         entry['stakingRebuyShare'] = rebuyShare;
       } else {
         entry.remove('stakingBackers');
-        entry['soldBp'] = widget.entry?.n('soldBp') ?? 0;
+        // When the edited entry derived its share from backers, removing all
+        // backer rows must zero the share — otherwise a stale soldBp keeps
+        // splitting profit/ROI/balance with no visible backers. Legacy entries
+        // with an explicit stored soldBp (no backers) keep it.
+        final hadBackers =
+            (widget.entry?.data['stakingBackers'] as List? ?? const []).isNotEmpty;
+        entry['soldBp'] = hadBackers ? 0 : (widget.entry?.n('soldBp') ?? 0);
         if (tournament) entry['stakingRebuyShare'] = rebuyShare;
       }
       if (kind == 'Staking') {

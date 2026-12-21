@@ -72,6 +72,28 @@ void main() {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
   });
+  group('exactMoney parses dot-decimal directly (not German thousands)', () {
+    test('3-digit fractional group stays decimal', () {
+      expect(exactMoney('1.234'), 12340); // 1.234, not 1234
+    });
+    test('whole number', () {
+      expect(exactMoney('3'), 30000);
+    });
+    test('smallest negative unit', () {
+      expect(() => exactMoney('-0.0001'), returnsNormally);
+      expect(exactMoney('-0.0001'), -1);
+    });
+    test('4-digit and 2-digit fractions', () {
+      expect(exactMoney('10.1234'), 101234);
+      expect(exactMoney('12.50'), 125000);
+      expect(exactMoney('0.5'), 5000);
+    });
+    test('rejects malformed amounts', () {
+      expect(() => exactMoney('1,234'), throwsFormatException);
+      expect(() => exactMoney('abc'), throwsFormatException);
+      expect(() => exactMoney('1.23456'), throwsFormatException);
+    });
+  });
   test('imported tournament definitions have a distinct type and no cash-stakes label', () async {
     final cash = sample();
     final tournament = sample(id: 'tournament-1')..['kind'] = 'tournament';

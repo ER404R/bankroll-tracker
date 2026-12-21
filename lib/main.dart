@@ -515,8 +515,8 @@ class _LedgerHomeState extends State<LedgerHome> {
             if (widget.prefs['floatingButtons'] == false && page != 2)
               IconButton(
                 key: const ValueKey('appbar-add'),
-                tooltip: 'Eintrag hinzufügen',
-                onPressed: addSheet,
+                tooltip: page == 3 ? 'Spieler erstellen' : 'Eintrag hinzufügen',
+                onPressed: page == 3 ? () => playerDialog() : addSheet,
                 icon: const Icon(Icons.add),
               ),
             if (page == 0)
@@ -1641,7 +1641,7 @@ class _LedgerHomeState extends State<LedgerHome> {
             ]),
             card('Verteilung der Gewinne', [
               line(
-                'Gewonne Sessions',
+                'Gewonnene Sessions',
                 Text('${wins.length} · ${money(winSum)}'),
               ),
               line(

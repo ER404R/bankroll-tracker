@@ -408,7 +408,7 @@ void main() {
       await tester.tap(find.text('Test'));
       await tester.pumpAndSettle();
       expect(find.text('Verteilung der Gewinne'), findsOneWidget);
-      expect(find.textContaining('Gewonne Sessions'), findsOneWidget);
+      expect(find.textContaining('Gewonnene Sessions'), findsOneWidget);
       expect(find.text('Beste Sessions'), findsOneWidget);
     },
   );

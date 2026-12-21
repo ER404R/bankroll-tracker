@@ -553,6 +553,59 @@ void main() {
   );
 
   testWidgets(
+    'being-staked: removing all backer rows zeroes the derived share',
+    (tester) async {
+      final repo = _CaptureRepo();
+      final withBackers = Entry({
+        'id': 'wb',
+        'kind': 'Turnier',
+        'bankroll': 'bank',
+        'currency': 'EUR',
+        'location': 'loc',
+        'game': 'game',
+        'buyIn': 1000000,
+        'cashOut': 2000000,
+        'soldBp': 4000,
+        'stakingBackers': [
+          {'playerId': 'p1', 'shareBp': 4000, 'amount': 400000},
+        ],
+        'start': '2026-01-03T10:00:00',
+        'end': '2026-01-03T12:00:00',
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: EntryForm(
+              repo: repo,
+              bankrolls: await repo.definitions('bankroll'),
+              locations: [_loc],
+              games: [_game],
+              prefs: {},
+              players: const [_anna],
+              embedded: true,
+              entry: withBackers,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.text('Staking-Anteile / Abrechnung vorhanden'),
+      );
+      await tester.tap(find.text('Staking-Anteile / Abrechnung vorhanden'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('backer-remove-0')));
+      await tester.tap(find.byKey(const ValueKey('backer-remove-0')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('inline-start')));
+      await tester.tap(find.byKey(const ValueKey('inline-start')));
+      await tester.pumpAndSettle();
+      expect(repo.saved.single.n('soldBp'), 0);
+      expect(repo.saved.single.data.containsKey('stakingBackers'), isFalse);
+    },
+  );
+
+  testWidgets(
     'staking-others: archived players are not offered for selection',
     (tester) async {
       const archived = PlayerRef(id: 'p3', name: 'Carla', archived: true);
