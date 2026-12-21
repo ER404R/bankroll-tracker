@@ -31,6 +31,24 @@ void main() {
     expect(() => amount('NaN'), throwsFormatException);
     expect(() => amount('1,00001'), throwsFormatException);
   });
+  test(
+    'dot is a German thousands separator only for exactly-three-digit groups',
+    () {
+      // Owner-approved decision: no comma + dot followed by exactly 3 digits is
+      // a thousands separator (1.234 -> 1234); every other dot stays decimal.
+      expect(amount('1.234'), 1234 * unit);
+      expect(amount('12.345'), 12345 * unit);
+      expect(amount('1.234.567'), 1234567 * unit);
+      expect(amount('-1.234'), -1234 * unit);
+      // Dot-as-decimal preserved for non-three-digit groups.
+      expect(amount('1.5'), 15000);
+      expect(amount('12.34'), 123400);
+      expect(amount('0.1234'), 1234);
+      expect(amount('1.2345'), 12345);
+      // Comma decimal still treats dots as thousands separators.
+      expect(amount('1.234,5678'), 12345678);
+    },
+  );
   test('rebuy loss and independent aggregates', () {
     final a = fixture();
     expect(a.invested, 400000);
@@ -87,6 +105,45 @@ void main() {
     ];
     a.data['breakSeconds'] = 3600;
     expect(Totals([a, b], unionTime: true).hours, 2);
+  });
+  test('play intervals sort breaks by instant and total matches non-union', () {
+    // Two breaks whose lexicographic order differs from chronological order:
+    // "11:00:00+02:00" (09:00Z) must sort before "10:00:00Z" (10:00Z).
+    final e = fixture(
+      start: '2026-01-01T10:00:00+02:00', // 08:00Z
+      end: '2026-01-01T13:00:00+02:00', // 11:00Z
+      breaks: 2700, // 45 min == sum of the timed breaks below
+    );
+    e.data['events'] = [
+      {
+        'kind': 'break',
+        'at': '2026-01-01T11:00:00+02:00', // 09:00Z
+        'end': '2026-01-01T11:30:00+02:00', // 09:30Z
+      },
+      {
+        'kind': 'break',
+        'at': '2026-01-01T10:00:00Z', // 10:00Z
+        'end': '2026-01-01T10:15:00Z', // 10:15Z
+      },
+    ];
+    final intervals = playIntervals(e);
+    expect(intervals.length, 3);
+    expect(intervals[0][0].toUtc().hour, 8);
+    expect(intervals[0][1].toUtc().hour, 9);
+    expect(intervals[1][0].toUtc().hour, 9);
+    expect(intervals[1][0].toUtc().minute, 30);
+    expect(intervals[1][1].toUtc().hour, 10);
+    expect(intervals[2][0].toUtc().hour, 10);
+    expect(intervals[2][0].toUtc().minute, 15);
+    expect(intervals[2][1].toUtc().hour, 11);
+    // Total play equals the authoritative duration, so union and non-union agree.
+    final total = intervals.fold(
+      0,
+      (s, i) => s + i[1].difference(i[0]).inSeconds,
+    );
+    expect(total, e.seconds);
+    expect(Totals([e]).hours, e.seconds / 3600);
+    expect(Totals([e], unionTime: true).hours, e.seconds / 3600);
   });
   test('stake normalization per session, sold shares, expenses', () {
     final a = fixture(buy: 100000, cash: 200000, rebuy: 0)

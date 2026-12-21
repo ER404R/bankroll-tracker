@@ -256,6 +256,31 @@ void main() {
     expect(changed.canImport, isFalse);
   });
   test(
+    'reimporting identical location and game reuses existing definitions',
+    () async {
+      final repo = await LedgerRepository.open(path: inMemoryDatabasePath);
+      addTearDown(repo.db.close);
+      final importer = ImportRepository(repo);
+      await importer.commit(
+        await importer.preview(document(envelope([sample()]))),
+      );
+      expect((await repo.definitions('location')).length, 1);
+      expect((await repo.definitions('game')).length, 1);
+      // Second batch: different source ID but identical location/game content.
+      await importer.commit(
+        await importer.preview(document(envelope([sample(id: 'cash-2')]))),
+        allowPossibleDuplicates: true,
+      );
+      // No duplicate same-content definitions were created across batches.
+      expect((await repo.definitions('location')).length, 1);
+      expect((await repo.definitions('game')).length, 1);
+      final entries = await repo.entries();
+      expect(entries.length, 2);
+      expect(entries[0].s('location'), entries[1].s('location'));
+      expect(entries[0].s('game'), entries[1].s('game'));
+    },
+  );
+  test(
     'stale previews and currency mismatch fail without changing entries',
     () async {
       final repo = await LedgerRepository.open(path: inMemoryDatabasePath);

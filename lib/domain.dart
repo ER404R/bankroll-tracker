@@ -43,7 +43,15 @@ String newId() => const Uuid().v4();
 int amount(String input) {
   var s = input.trim().replaceAll(' ', '');
   if (s.isEmpty) return 0;
-  if (s.contains(',')) s = s.replaceAll('.', '').replaceAll(',', '.');
+  if (s.contains(',')) {
+    // Comma is the German decimal separator; dots are thousands separators.
+    s = s.replaceAll('.', '').replaceAll(',', '.');
+  } else {
+    // No comma decimal: a dot followed by exactly three digits is a German
+    // thousands separator (1.234 -> 1234). Any other dot stays decimal
+    // (1.5, 0.1234), so four-decimal amounts and cents parse unchanged.
+    s = s.replaceAllMapped(RegExp(r'\.(\d{3})(?!\d)'), (m) => m[1]!);
+  }
   if (!RegExp(r'^-?\d+(\.\d{1,4})?$').hasMatch(s)) {
     throw const FormatException('Betrag: maximal 4 Nachkommastellen');
   }
@@ -199,6 +207,51 @@ class Entry {
   }
 }
 
+/// Play intervals for one session: the session span minus break periods.
+///
+/// Timed break events carve out the breaks; they are parsed to instants first
+/// so mixed UTC/local offsets sort chronologically rather than lexicographically.
+/// The total play always equals [Entry.seconds] (the authoritative break-adjusted
+/// duration), so the union and non-union totals derive from the same intervals
+/// and agree for a single session.
+List<List<DateTime>> playIntervals(Entry e) {
+  final breaks = <List<DateTime>>[];
+  for (final event in e.events) {
+    if (event['kind'] == 'break' && event['end'] != null) {
+      breaks.add([DateTime.parse(event['at']), DateTime.parse(event['end'])]);
+    }
+  }
+  breaks.sort((a, b) => a[0].compareTo(b[0]));
+  final intervals = <List<DateTime>>[];
+  final budget = e.seconds;
+  if (breaks.isEmpty) {
+    if (budget > 0) {
+      intervals.add([e.start, e.start.add(Duration(seconds: budget))]);
+    }
+    return intervals;
+  }
+  var cursor = e.start;
+  var played = 0;
+  for (final span in breaks) {
+    final at = span[0], end = span[1];
+    if (at.isAfter(cursor)) {
+      final limit = cursor.add(Duration(seconds: budget - played));
+      final stop = at.isBefore(limit) ? at : limit;
+      if (stop.isAfter(cursor)) {
+        intervals.add([cursor, stop]);
+        played += stop.difference(cursor).inSeconds;
+      }
+    }
+    if (end.isAfter(cursor)) cursor = end;
+  }
+  final remaining = budget - played;
+  if (remaining > 0 && cursor.isBefore(e.end)) {
+    final limit = cursor.add(Duration(seconds: remaining));
+    intervals.add([cursor, limit.isBefore(e.end) ? limit : e.end]);
+  }
+  return intervals;
+}
+
 class Totals {
   final List<Entry> entries;
   final bool truePerformance, unionTime;
@@ -221,30 +274,21 @@ class Totals {
   int get cashOut =>
       sessions.fold(0, (n, e) => n + e.n('cashOut') + e.n('bounty'));
   double get hours {
-    if (!unionTime) return sessions.fold(0.0, (n, e) => n + e.hours);
+    var seconds = 0;
+    if (!unionTime) {
+      for (final e in sessions) {
+        for (final i in playIntervals(e)) {
+          seconds += i[1].difference(i[0]).inSeconds;
+        }
+      }
+      return seconds / 3600;
+    }
     final intervals = <List<DateTime>>[];
     for (final e in sessions) {
-      final breaks =
-          e.events
-              .where((x) => x['kind'] == 'break' && x['end'] != null)
-              .toList()
-            ..sort((a, b) => a['at'].compareTo(b['at']));
-      var cursor = e.start;
-      if (breaks.isEmpty) {
-        intervals.add([cursor, cursor.add(Duration(seconds: e.seconds))]);
-        continue;
-      }
-      for (final b in breaks) {
-        final at = DateTime.parse(b['at']);
-        final end = DateTime.parse(b['end']);
-        if (at.isAfter(cursor)) intervals.add([cursor, at]);
-        cursor = end;
-      }
-      if (e.end.isAfter(cursor)) intervals.add([cursor, e.end]);
+      intervals.addAll(playIntervals(e));
     }
     intervals.sort((a, b) => a[0].compareTo(b[0]));
     DateTime? from, to;
-    var seconds = 0;
     for (final i in intervals) {
       if (to == null) {
         from = i[0];
