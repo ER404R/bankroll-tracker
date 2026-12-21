@@ -109,6 +109,49 @@ void main() {
     expect(app.theme!.appBarTheme.backgroundColor!.a, lessThan(1));
     expect(find.byType(GlassCard), findsWidgets);
     expect(find.byType(GlassAppBarSheen), findsOneWidget);
+    // Tiefsee Glass tokens drive the trenches, the static glow field and the
+    // tabular-figure rule (CONVERGED §3–§5).
+    expect(app.theme!.extension<GlassTokens>(), isNotNull);
+    expect(find.byType(GlassGlow), findsOneWidget);
+    expect(find.byType(GlassWell), findsWidgets);
+    expect(
+      app.theme!.textTheme.bodyMedium!.fontFeatures,
+      contains(FontFeature.tabularFigures()),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('reduceEffects flattens the glass surfaces (no blur)', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      LedgerApp(
+        repo: _FakeRepo(prefs: {'glass': true, 'reduceEffects': true}),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(BackdropFilter), findsNothing);
+    expect(find.byType(GlassCard), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Light glass keeps the inverted palette (Seichtes Wasser)', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      LedgerApp(
+        repo: _FakeRepo(prefs: {'glass': true, 'theme': 'Hell'}),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(app.theme!.brightness, Brightness.light);
+    final t = app.theme!.extension<GlassTokens>()!;
+    expect(t.canvasTop, const Color(0xffeaf3f6));
+    expect(t.canvasBottom, const Color(0xfff5f9fb));
+    expect(t.positive, const Color(0xff1e9e5a));
+    expect(t.negative, const Color(0xffc94553));
+    expect(t.reduceEffects, isFalse);
     expect(tester.takeException(), isNull);
   });
 
@@ -120,7 +163,9 @@ void main() {
     final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
     expect(app.theme!.cardTheme.color, const Color(0xff0c2732));
     expect(app.theme!.appBarTheme.backgroundColor, const Color(0xff0d2833));
+    expect(app.theme!.extension<GlassTokens>(), isNull);
     expect(find.byType(GlassCard), findsNothing);
+    expect(find.byType(GlassWell), findsNothing);
     expect(find.byType(Card), findsWidgets);
   });
 }

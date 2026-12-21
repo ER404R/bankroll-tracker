@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import 'domain.dart';
+import 'glass.dart';
 
 /// Calendar buckets retain the year and include empty periods.
 class ReportBucket {
@@ -119,64 +120,72 @@ class PeriodProfitChart extends StatelessWidget {
     required this.money,
   });
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      SizedBox(
-        height: 210,
-        child: Semantics(
-          container: true,
-          label:
-              'Ergebnis je ${monthly ? 'Kalendermonat' : 'Kalenderjahr'}, grün positiv, rot negativ',
-          child: CustomPaint(
-            painter: _PeriodPainter(buckets, monthly, money),
-            size: Size.infinite,
+  Widget build(BuildContext context) {
+    final t = tokensOf(context);
+    return Column(
+      children: [
+        SizedBox(
+          height: 210,
+          child: Semantics(
+            container: true,
+            label:
+                'Ergebnis je ${monthly ? 'Kalendermonat' : 'Kalenderjahr'}, grün positiv, rot negativ',
+            child: CustomPaint(
+              painter: _PeriodPainter(buckets, monthly, money, t),
+              size: Size.infinite,
+            ),
           ),
         ),
-      ),
-      const SizedBox(height: 8),
-      for (final bucket in buckets.reversed)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  monthly
-                      ? DateFormat('MMM yyyy', 'de').format(bucket.start)
-                      : '${bucket.start.year}',
-                ),
-              ),
-              Text(
-                '${bucket.sessions} ${bucket.sessions == 1 ? 'Session' : 'Sessions'}',
-                style: const TextStyle(color: Colors.blueGrey, fontSize: 11),
-              ),
-              const SizedBox(width: 12),
-              SizedBox(
-                width: 95,
-                child: Text(
-                  money(bucket.profit),
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                    color: bucket.profit < 0
-                        ? const Color(0xfff15d6b)
-                        : bucket.profit > 0
-                        ? const Color(0xff21da16)
-                        : Colors.blueGrey,
+        const SizedBox(height: 8),
+        for (final bucket in buckets.reversed)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    monthly
+                        ? DateFormat('MMM yyyy', 'de').format(bucket.start)
+                        : '${bucket.start.year}',
                   ),
                 ),
-              ),
-            ],
+                Text(
+                  '${bucket.sessions} ${bucket.sessions == 1 ? 'Session' : 'Sessions'}',
+                  style: TextStyle(
+                    color: t?.textTertiary ?? Colors.blueGrey,
+                    fontSize: 11,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                SizedBox(
+                  width: 95,
+                  child: Text(
+                    money(bucket.profit),
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontWeight: t != null ? FontWeight.w600 : null,
+                      color: bucket.profit < 0
+                          ? t?.negative ?? const Color(0xfff15d6b)
+                          : bucket.profit > 0
+                          ? t?.positive ?? const Color(0xff21da16)
+                          : t?.textTertiary ?? Colors.blueGrey,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 class _PeriodPainter extends CustomPainter {
   final List<ReportBucket> buckets;
   final bool monthly;
   final String Function(num) money;
-  _PeriodPainter(this.buckets, this.monthly, this.money);
+  final GlassTokens? t;
+  _PeriodPainter(this.buckets, this.monthly, this.money, [this.t]);
   @override
   void paint(Canvas canvas, Size size) {
     final low = buckets.fold(0.0, (n, b) => math.min(n, b.profit.toDouble()));
@@ -185,14 +194,20 @@ class _PeriodPainter extends CustomPainter {
     double y(num value) => 14 + (high - value) / span * 155;
     final zero = y(0);
     final paint = Paint()
-      ..color = Colors.blueGrey.withValues(alpha: .35)
+      ..color = t?.gridLine ?? Colors.blueGrey.withValues(alpha: .35)
       ..strokeWidth = 1;
     canvas.drawLine(Offset(54, zero), Offset(size.width, zero), paint);
     void label(String text, Offset at) {
       final painter = TextPainter(
         text: TextSpan(
           text: text,
-          style: const TextStyle(color: Color(0xffa7bdc5), fontSize: 10),
+          style: TextStyle(
+            color: t?.axisLabel ?? const Color(0xffa7bdc5),
+            fontSize: 10,
+            fontFeatures: t == null
+                ? null
+                : const [FontFeature.tabularFigures()],
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
@@ -219,8 +234,8 @@ class _PeriodPainter extends CustomPainter {
         ),
         Paint()
           ..color = bucket.profit < 0
-              ? const Color(0xfff15d6b)
-              : const Color(0xff21da16),
+              ? t?.negative ?? const Color(0xfff15d6b)
+              : t?.positive ?? const Color(0xff21da16),
       );
       if (i % math.max(1, (buckets.length / 6).ceil()) == 0) {
         label(
@@ -253,45 +268,54 @@ class TrendChart extends StatelessWidget {
     this.height = 420,
   });
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: height,
-    child: entries.isEmpty
-        ? const Center(
-            child: Text(
-              'Keine Einträge für diese Auswahl',
-              style: TextStyle(color: Colors.blueGrey),
-            ),
-          )
-        : Semantics(
-            label:
-                'Kumulativer Trend: ${entries.length} Einträge, ${money(entries.fold<int>(0, (n, e) => n + e.profit(truePerformance: truePerformance)))}',
-            child: CustomPaint(
-              painter: _TrendPainter(
-                entries,
-                fill,
-                sessionAxis,
-                truePerformance,
-                money,
+  Widget build(BuildContext context) {
+    final t = tokensOf(context);
+    return SizedBox(
+      height: height,
+      child: entries.isEmpty
+          ? Center(
+              child: Text(
+                'Keine Einträge für diese Auswahl',
+                style: TextStyle(
+                  color: t?.textSecondary ?? Colors.blueGrey,
+                ),
               ),
-              size: Size.infinite,
+            )
+          : Semantics(
+              label:
+                  'Kumulativer Trend: ${entries.length} Einträge, ${money(entries.fold<int>(0, (n, e) => n + e.profit(truePerformance: truePerformance)))}',
+              child: CustomPaint(
+                painter: _TrendPainter(
+                  entries,
+                  fill,
+                  sessionAxis,
+                  truePerformance,
+                  money,
+                  t,
+                ),
+                size: Size.infinite,
+              ),
             ),
-          ),
-  );
+    );
+  }
 }
 
 class _TrendPainter extends CustomPainter {
   final List<Entry> entries;
   final bool fill, sessionAxis, truePerformance;
   final String Function(num) money;
+  final GlassTokens? t;
   _TrendPainter(
     this.entries,
     this.fill,
     this.sessionAxis,
     this.truePerformance,
-    this.money,
-  );
+    this.money, [
+    this.t,
+  ]);
   @override
   void paint(Canvas canvas, Size size) {
+    final tk = t;
     final values = <int>[0];
     for (final e in entries) {
       values.add(values.last + e.profit(truePerformance: truePerformance));
@@ -305,7 +329,13 @@ class _TrendPainter extends CustomPainter {
       final painter = TextPainter(
         text: TextSpan(
           text: text,
-          style: const TextStyle(color: Color(0xffd3dfe4), fontSize: 11),
+          style: TextStyle(
+            color: tk?.axisLabel ?? const Color(0xffd3dfe4),
+            fontSize: tk == null ? 11 : 10,
+            fontFeatures: tk == null
+                ? null
+                : const [FontFeature.tabularFigures()],
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout(maxWidth: width);
@@ -316,7 +346,7 @@ class _TrendPainter extends CustomPainter {
     }
 
     final grid = Paint()
-      ..color = Colors.blueGrey.withValues(alpha: .3)
+      ..color = tk?.gridLine ?? Colors.blueGrey.withValues(alpha: .3)
       ..strokeWidth = 1;
     for (final value in {
       low,
@@ -344,6 +374,21 @@ class _TrendPainter extends CustomPainter {
         );
       }
     }
+    if (tk != null) {
+      // Labelled dashed zero baseline above/below zero bounds (AGENTS §
+      // CONVERGED §7 item 4).
+      final zeroY = y(0);
+      final zero = Paint()
+        ..color = tk.zeroBaseline
+        ..strokeWidth = 1.2;
+      for (double x = 0; x < width; x += 9) {
+        canvas.drawLine(
+          Offset(x, zeroY),
+          Offset(math.min(x + 5, width), zeroY),
+          zero,
+        );
+      }
+    }
     final path = Path()..moveTo(left, y(0));
     final elapsed = entries.last.start
         .difference(entries.first.start)
@@ -364,20 +409,45 @@ class _TrendPainter extends CustomPainter {
       canvas.drawPath(
         area,
         Paint()
-          ..shader = const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0x6049afd0), Color(0x1049afd0)],
-          ).createShader(Rect.fromLTWH(0, top, width, bottom - top)),
+          ..shader = tk == null
+              ? const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x6049afd0), Color(0x1049afd0)],
+                ).createShader(Rect.fromLTWH(0, top, width, bottom - top))
+              : LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [tk.chartArea, tk.chartArea.withValues(alpha: 0)],
+                ).createShader(Rect.fromLTWH(0, top, width, bottom - top)),
       );
     }
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = const Color(0xffeef4f6)
-        ..strokeWidth = 1.8
-        ..style = PaintingStyle.stroke,
-    );
+    if (tk != null) {
+      // Large white cumulative line with a cyan glow (CONVERGED §5).
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = glassAccent.withValues(alpha: .30)
+          ..strokeWidth = 4
+          ..style = PaintingStyle.stroke
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+      );
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = tk.chartLine
+          ..strokeWidth = 2.5
+          ..style = PaintingStyle.stroke,
+      );
+    } else {
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = const Color(0xffeef4f6)
+          ..strokeWidth = 1.8
+          ..style = PaintingStyle.stroke,
+      );
+    }
     final first = sessionAxis
         ? '0'
         : DateFormat('dd.MM.yyyy').format(entries.first.start);

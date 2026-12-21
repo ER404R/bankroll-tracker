@@ -95,6 +95,10 @@ class _LedgerAppState extends State<LedgerApp> with WidgetsBindingObserver {
     supportedLocales: const [Locale('de')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     theme: appTheme(prefs),
+    // The glass toggle flips surfaces instantly (CONVERGED §6: no motion on
+    // theme/design switches); animated theme lerp would otherwise leave the
+    // prefs-driven glass widgets one frame ahead of the theme tokens.
+    themeAnimationStyle: AnimationStyle.noAnimation,
     builder: (context, child) => MediaQuery(
       data: MediaQuery.of(context).copyWith(
         textScaler: TextScaler.linear(
@@ -140,9 +144,10 @@ class _LedgerAppState extends State<LedgerApp> with WidgetsBindingObserver {
 }
 
 /// Builds the app theme. Keeps the current navy/teal look by default; the
-/// reversible Liquid-Glass POC (`prefs['glass']`) only makes the card and
-/// app-bar surfaces translucent so the frosted glass blends with the
-/// background. Purely visual — no data or workflow impact.
+/// reversible Tiefsee Glass design (`prefs['glass']`) registers the
+/// [GlassTokens] extension and retints surfaces so the frosted glass blends
+/// with the background. Purely visual — no data or workflow impact. When the
+/// toggle is off, the theme is returned unchanged (pixel-identical).
 ThemeData appTheme(Json prefs) {
   final light = prefs['theme'] == 'Hell';
   final brightness = light ? Brightness.light : Brightness.dark;
@@ -209,17 +214,88 @@ ThemeData appTheme(Json prefs) {
     useMaterial3: true,
   );
   if (prefs['glass'] != true) return theme;
+  final t = prefs['theme'] == 'Hell'
+      ? GlassTokens.light(reduceEffects: prefs['reduceEffects'] == true)
+      : GlassTokens.dark(reduceEffects: prefs['reduceEffects'] == true);
   return theme.copyWith(
-    cardTheme: theme.cardTheme.copyWith(
-      color: (light ? Colors.white : const Color(0xff0c2732)).withValues(
-        alpha: light ? .6 : .4,
+    extensions: {t},
+    scaffoldBackgroundColor: t.canvasTop,
+    cardTheme: theme.cardTheme.copyWith(color: t.cardSurface),
+    inputDecorationTheme: theme.inputDecorationTheme.copyWith(
+      filled: true,
+      fillColor: t.inputWell,
+      border: OutlineInputBorder(
+        borderSide: BorderSide(color: t.inputBorder),
+        borderRadius: const BorderRadius.all(Radius.circular(5)),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderSide: BorderSide(color: t.inputBorder),
+        borderRadius: const BorderRadius.all(Radius.circular(5)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderSide: BorderSide(color: accent.withValues(alpha: .6)),
+        borderRadius: const BorderRadius.all(Radius.circular(5)),
+      ),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: t.dialogFill,
+      barrierColor: t.scrim,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: t.sheetFill,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+    ),
+    drawerTheme: DrawerThemeData(scrimColor: t.scrim),
+    floatingActionButtonTheme: theme.floatingActionButtonTheme.copyWith(
+      elevation: 6,
+    ),
+    tabBarTheme: theme.tabBarTheme.copyWith(
+      labelStyle: const TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w500,
+        letterSpacing: 1.0,
       ),
     ),
     appBarTheme: theme.appBarTheme.copyWith(
-      backgroundColor: (light
-              ? Colors.white
-              : const Color(0xff0d2833))
-          .withValues(alpha: .72),
+      backgroundColor: t.appBarFill,
+      titleTextStyle: const TextStyle(
+        fontSize: 17,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+    textTheme: _tabular(theme.textTheme),
+  );
+}
+
+/// CONVERGED §4: tabular figures on every monetary/numeric figure. Material's
+/// default text style comes from `textTheme.bodyMedium`, and explicit
+/// `TextStyle`s merge into it (inherit defaults to true), so adding the
+/// feature to the theme styles propagates tabular figures app-wide.
+TextTheme _tabular(TextTheme base) {
+  const features = <FontFeature>[FontFeature.tabularFigures()];
+  TextStyle? f(TextStyle? s) => s?.copyWith(fontFeatures: features);
+  return base.merge(
+    TextTheme(
+      displayLarge: f(base.displayLarge),
+      displayMedium: f(base.displayMedium),
+      displaySmall: f(base.displaySmall),
+      headlineLarge: f(base.headlineLarge),
+      headlineMedium: f(base.headlineMedium),
+      headlineSmall: f(base.headlineSmall),
+      titleLarge: f(base.titleLarge),
+      titleMedium: f(base.titleMedium),
+      titleSmall: f(base.titleSmall),
+      bodyLarge: f(base.bodyLarge),
+      bodyMedium: f(base.bodyMedium),
+      bodySmall: f(base.bodySmall),
+      labelLarge: f(base.labelLarge),
+      labelMedium: f(base.labelMedium),
+      labelSmall: f(base.labelSmall),
     ),
   );
 }
@@ -459,35 +535,44 @@ class _LedgerHomeState extends State<LedgerHome> {
     ),
   );
 
-  Widget card(String title, List<Widget> children, {Widget? trailing}) =>
-      surface(
-        semanticContainer: false,
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (title.isNotEmpty)
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+  Widget card(
+    String title,
+    List<Widget> children, {
+    Widget? trailing,
+    Widget? titleLeading,
+  }) => surface(
+    semanticContainer: false,
+    child: Padding(
+      // Card padding 16 with glass (CONVERGED §4), 10 as today without.
+      padding: EdgeInsets.all(glass ? 16 : 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (title.isNotEmpty)
+            Row(
+              children: [
+                if (titleLeading != null) ...[
+                  titleLeading,
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: glass ? 15 : 16,
+                      fontWeight: FontWeight.w600,
                     ),
-                    ?trailing,
-                  ],
+                  ),
                 ),
-              if (title.isNotEmpty) const SizedBox(height: 9),
-              ...children,
-            ],
-          ),
-        ),
-      );
+                ?trailing,
+              ],
+            ),
+          if (title.isNotEmpty) const SizedBox(height: 9),
+          ...children,
+        ],
+      ),
+    ),
+  );
   Widget line(String label, Widget v) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 7),
     child: Row(
@@ -502,36 +587,49 @@ class _LedgerHomeState extends State<LedgerHome> {
     child: Text(
       text,
       textAlign: TextAlign.center,
-      style: const TextStyle(color: Colors.blueGrey),
+      style: TextStyle(
+        color: tokensOf(context)?.textSecondary ?? Colors.blueGrey,
+      ),
     ),
   );
   Widget list(List<Widget> children) {
     final content = ListView(
-      padding: const EdgeInsets.fromLTRB(10, 16, 10, 90),
+      // Glass spacing scale (CONVERGED §4): gutter 12, FAB clearance 96.
+      padding: EdgeInsets.fromLTRB(glass ? 12 : 10, 16, glass ? 12 : 10, glass ? 96 : 90),
       children: children,
     );
+    if (!glass) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: widget.prefs['theme'] == 'Hell'
+                ? [const Color(0xffe4f1f4), const Color(0xfff5f8fa)]
+                : [const Color(0xff153f50), const Color(0xff1c5367)],
+          ),
+        ),
+        child: content,
+      );
+    }
+    final t = tokensOf(context)!;
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: widget.prefs['theme'] == 'Hell'
-              ? [const Color(0xffe4f1f4), const Color(0xfff5f8fa)]
-              : [const Color(0xff153f50), const Color(0xff1c5367)],
+          colors: [t.canvasTop, t.canvasBottom],
         ),
       ),
-      child: glass
-          ? Stack(
-              children: [
-                // Coloured glows give the frosted cards something to bend;
-                // the shared BackdropGroup keeps repeated card blurs cheap.
-                const Positioned.fill(
-                  child: IgnorePointer(child: GlassGlow()),
-                ),
-                BackdropGroup(child: content),
-              ],
-            )
-          : content,
+      child: Stack(
+        children: [
+          // The single static cyan/teal ambient field gives the frosted cards
+          // something coloured to bend; the shared BackdropGroup keeps the
+          // repeated card blurs cheap (CONVERGED §6 — static variant).
+          const Positioned.fill(child: IgnorePointer(child: GlassGlow())),
+          BackdropGroup(child: content),
+        ],
+      ),
     );
   }
   @override
@@ -595,97 +693,20 @@ class _LedgerHomeState extends State<LedgerHome> {
                 )
               : null,
         ),
-        drawer: Drawer(
-          width: MediaQuery.sizeOf(context).width * .65,
-          backgroundColor: glass
-              ? const Color(0xff0c2732).withValues(alpha: .9)
-              : const Color(0xff0c2732),
-          child: SafeArea(
-            child: Column(
-              children: [
-                const ListTile(
-                  title: Text(
-                    'Bankroll Tracker',
-                    style: TextStyle(
-                      letterSpacing: 1,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  subtitle: Text('Dein Bankroll-Tracker. Deine Übersicht.'),
-                ),
-                const Divider(),
-                ...[
-                  'Home',
-                  'Bankroll',
-                  'Live Session',
-                  'Players',
-                ].asMap().entries.map(
-                  (e) => ListTile(
-                    selected: page == e.key,
-                    leading: Icon(
-                      [
-                        Icons.home_outlined,
-                        Icons.account_balance_wallet_outlined,
-                        Icons.play_circle_outline,
-                        Icons.people_outline,
-                      ][e.key],
-                    ),
-                    title: Text(e.value),
-                    onTap: () {
-                      Navigator.pop(context);
-                      setState(() => page = e.key);
-                    },
-                  ),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.tune),
-                  title: const Text('Spiele verwalten'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    gameManagement();
-                  },
-                ),
-                const Spacer(),
-                ListTile(
-                  leading: const Icon(Icons.settings_outlined),
-                  title: const Text('Settings'),
-                  onTap: () async {
-                    Navigator.pop(context);
-                    await Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => SettingsScreen(
-                          repo: repo,
-                          onChanged: widget.onPreferences,
-                        ),
-                      ),
-                    );
-                    await refresh();
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.person_outline),
-                  title: const Text('Account'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    account();
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(Icons.bug_report_outlined),
-                  title: const Text('Bug Report'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    info(
-                      'Bug Report',
-                      'Beschreibe den Fehler, die Schritte und deine App-Version (Bankroll Tracker $appVersion). Es werden keine Daten oder Logs automatisch versendet. Projektkontakt: Besitzer dieses lokalen Projekts.',
-                    );
-                  },
-                ),
-                const SizedBox(height: 12),
-              ],
-            ),
-          ),
+        drawer: Builder(
+          builder: (drawerContext) {
+            final t = tokensOf(drawerContext);
+            final items = _drawerItems(drawerContext);
+            return Drawer(
+              width: MediaQuery.sizeOf(drawerContext).width * .65,
+              backgroundColor: t == null
+                  ? const Color(0xff0c2732)
+                  : Colors.transparent,
+              child: SafeArea(
+                child: t == null ? items : GlassDrawerPanel(child: items),
+              ),
+            );
+          },
         ),
         body: page == 0
             ? home()
@@ -748,14 +769,14 @@ class _LedgerHomeState extends State<LedgerHome> {
                 }
                 if (page == 3) {
                   return widget.prefs['floatingButtons'] != false
-                      ? FloatingActionButton(
+                      ? GlassFab(
                           onPressed: () => playerDialog(),
                           child: const Icon(Icons.add),
                         )
                       : const SizedBox.shrink();
                 }
                 return widget.prefs['floatingButtons'] != false && page != 2
-                    ? FloatingActionButton(
+                    ? GlassFab(
                         onPressed: addSheet,
                         child: const Icon(Icons.add),
                       )
@@ -768,87 +789,229 @@ class _LedgerHomeState extends State<LedgerHome> {
     );
   }
 
+  /// Drawer contents (placement unchanged). Glass: 48 px items, selected pill
+  /// `#49AFD0` @ 0.16 + 3 px left accent bar + bright text (CONVERGED §5).
+  Widget _drawerItems(BuildContext context) {
+    final t = tokensOf(context);
+    return Column(
+      children: [
+        const ListTile(
+          title: Text(
+            'Bankroll Tracker',
+            style: TextStyle(
+              letterSpacing: 1,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          subtitle: Text('Dein Bankroll-Tracker. Deine Übersicht.'),
+        ),
+        const Divider(),
+        ...[
+          'Home',
+          'Bankroll',
+          'Live Session',
+          'Players',
+        ].asMap().entries.map((e) {
+          final selected = page == e.key;
+          final tile = ListTile(
+            selected: selected,
+            leading: Icon(
+              [
+                Icons.home_outlined,
+                Icons.account_balance_wallet_outlined,
+                Icons.play_circle_outline,
+                Icons.people_outline,
+              ][e.key],
+            ),
+            title: Text(
+              e.value,
+              style: selected && t != null
+                  ? TextStyle(color: t.accentBright)
+                  : null,
+            ),
+            onTap: () {
+              Navigator.pop(context);
+              setState(() => page = e.key);
+            },
+          );
+          if (t == null) return tile;
+          return Container(
+            margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: selected ? t.accentTint : null,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 3,
+                  height: 24,
+                  margin: const EdgeInsets.only(left: 6, right: 6),
+                  color: selected ? glassAccent : Colors.transparent,
+                ),
+                Expanded(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: tile,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }),
+        ListTile(
+          leading: const Icon(Icons.tune),
+          title: const Text('Spiele verwalten'),
+          onTap: () {
+            Navigator.pop(context);
+            gameManagement();
+          },
+        ),
+        const Spacer(),
+        ListTile(
+          leading: const Icon(Icons.settings_outlined),
+          title: const Text('Settings'),
+          onTap: () async {
+            Navigator.pop(context);
+            await Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => SettingsScreen(
+                  repo: repo,
+                  onChanged: widget.onPreferences,
+                ),
+              ),
+            );
+            await refresh();
+          },
+        ),
+        ListTile(
+          leading: const Icon(Icons.person_outline),
+          title: const Text('Account'),
+          onTap: () {
+            Navigator.pop(context);
+            account();
+          },
+        ),
+        ListTile(
+          leading: const Icon(Icons.bug_report_outlined),
+          title: const Text('Bug Report'),
+          onTap: () {
+            Navigator.pop(context);
+            info(
+              'Bug Report',
+              'Beschreibe den Fehler, die Schritte und deine App-Version (Bankroll Tracker $appVersion). Es werden keine Daten oder Logs automatisch versendet. Projektkontakt: Besitzer dieses lokalen Projekts.',
+            );
+          },
+        ),
+        const SizedBox(height: 12),
+      ],
+    );
+  }
+
   Widget monthMetric(
     String current,
     String previous,
     String label, {
     (num, num)? outcomes,
-  }) => Expanded(
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 2),
-      child: Column(
-        children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(
-                    text: current,
-                    style: TextStyle(
-                      color: outcomes == null || outcomes.$1 == 0
-                          ? null
-                          : outcomes.$1 < 0
-                          ? negative
-                          : positive,
+  }) {
+    final t = tokensOf(context);
+    return Expanded(
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: t != null ? 8 : 7, horizontal: 2),
+        child: Column(
+          children: [
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: current,
+                      style: TextStyle(
+                        color: outcomes == null || outcomes.$1 == 0
+                            ? null
+                            : outcomes.$1 < 0
+                            ? (t?.negative ?? negative)
+                            : (t?.positive ?? positive),
+                        fontWeight: t != null ? FontWeight.w600 : null,
+                      ),
                     ),
-                  ),
-                  const TextSpan(text: '/'),
-                  TextSpan(
-                    text: previous,
-                    style: TextStyle(
-                      color: outcomes == null || outcomes.$2 == 0
-                          ? null
-                          : outcomes.$2 < 0
-                          ? negative
-                          : positive,
+                    const TextSpan(text: '/'),
+                    TextSpan(
+                      text: previous,
+                      style: TextStyle(
+                        color: outcomes == null || outcomes.$2 == 0
+                            ? null
+                            : outcomes.$2 < 0
+                            ? (t?.negative ?? negative)
+                            : (t?.positive ?? positive),
+                        fontWeight: t != null ? FontWeight.w600 : null,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
+                style: TextStyle(
+                  fontSize: t != null ? 14 : 13,
+                  fontWeight: t != null ? FontWeight.w600 : null,
+                ),
               ),
-              style: const TextStyle(fontSize: 13),
             ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            label,
-            style: const TextStyle(color: Color(0xff78a5b7), fontSize: 9),
-          ),
-        ],
+            const SizedBox(height: 3),
+            Text(
+              label,
+              style: TextStyle(
+                color: t?.textTertiary ?? const Color(0xff78a5b7),
+                fontSize: t != null ? 10 : 9,
+                letterSpacing: t != null ? 1.2 : null,
+                fontWeight: t != null ? FontWeight.w500 : null,
+              ),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   /// Single-value metric cell for the Home 3-month trend (SPEC §5), styled
   /// like monthMetric but without the current/previous pair.
-  Widget trendMetricCell(String value, String label, {num? outcome}) => Expanded(
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 2),
-      child: Column(
-        children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              value,
-              style: TextStyle(
-                fontSize: 13,
-                color: outcome == null || outcome == 0
-                    ? null
-                    : outcome < 0
-                    ? negative
-                    : positive,
+  Widget trendMetricCell(String value, String label, {num? outcome}) {
+    final t = tokensOf(context);
+    return Expanded(
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: t != null ? 8 : 7, horizontal: 2),
+        child: Column(
+          children: [
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                value,
+                style: TextStyle(
+                  fontSize: t != null ? 14 : 13,
+                  fontWeight: t != null ? FontWeight.w600 : null,
+                  color: outcome == null || outcome == 0
+                      ? null
+                      : outcome < 0
+                      ? (t?.negative ?? negative)
+                      : (t?.positive ?? positive),
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            label,
-            style: const TextStyle(color: Color(0xff78a5b7), fontSize: 9),
-          ),
-        ],
+            const SizedBox(height: 3),
+            Text(
+              label,
+              style: TextStyle(
+                color: t?.textTertiary ?? const Color(0xff78a5b7),
+                fontSize: t != null ? 10 : 9,
+                letterSpacing: t != null ? 1.2 : null,
+                fontWeight: t != null ? FontWeight.w500 : null,
+              ),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget home() {
     final now = DateTime.now();
@@ -906,69 +1069,148 @@ class _LedgerHomeState extends State<LedgerHome> {
           actions: false,
         ),
       card('Aktueller Monat / Letzter Monat', [
-        Row(
-          children: [
-            monthMetric(
-              '${a.sessions.length}',
-              '${b.sessions.length}',
-              'SESSIONS',
+        if (glass)
+          GlassWell(
+            padding: const EdgeInsets.all(4),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    monthMetric(
+                      '${a.sessions.length}',
+                      '${b.sessions.length}',
+                      'SESSIONS',
+                    ),
+                    monthMetric(number(a.hours), number(b.hours), 'STUNDEN'),
+                    monthMetric(
+                      money(a.profit),
+                      money(b.profit),
+                      'NETTO PROFIT',
+                      outcomes: (a.profit, b.profit),
+                    ),
+                    monthMetric(
+                      money(a.hourly),
+                      money(b.hourly),
+                      'HOURLY',
+                      outcomes: (a.hourly, b.hourly),
+                    ),
+                  ],
+                ),
+                Row(
+                  children: [
+                    monthMetric(
+                      '${number(a.roi)}%',
+                      '${number(b.roi)}%',
+                      'ROI',
+                      outcomes: (a.roi, b.roi),
+                    ),
+                  ],
+                ),
+              ],
             ),
-            monthMetric(number(a.hours), number(b.hours), 'STUNDEN'),
-            monthMetric(
-              money(a.profit),
-              money(b.profit),
-              'NETTO PROFIT',
-              outcomes: (a.profit, b.profit),
-            ),
-            monthMetric(
-              money(a.hourly),
-              money(b.hourly),
-              'HOURLY',
-              outcomes: (a.hourly, b.hourly),
-            ),
-          ],
-        ),
-        Row(
-          children: [
-            monthMetric(
-              '${number(a.roi)}%',
-              '${number(b.roi)}%',
-              'ROI',
-              outcomes: (a.roi, b.roi),
-            ),
-          ],
-        ),
+          )
+        else ...[
+          Row(
+            children: [
+              monthMetric(
+                '${a.sessions.length}',
+                '${b.sessions.length}',
+                'SESSIONS',
+              ),
+              monthMetric(number(a.hours), number(b.hours), 'STUNDEN'),
+              monthMetric(
+                money(a.profit),
+                money(b.profit),
+                'NETTO PROFIT',
+                outcomes: (a.profit, b.profit),
+              ),
+              monthMetric(
+                money(a.hourly),
+                money(b.hourly),
+                'HOURLY',
+                outcomes: (a.hourly, b.hourly),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              monthMetric(
+                '${number(a.roi)}%',
+                '${number(b.roi)}%',
+                'ROI',
+                outcomes: (a.roi, b.roi),
+              ),
+            ],
+          ),
+        ],
       ]),
       card(
         '3-Monats-Trend',
         [
-          LedgerChart(
-            values: trend
-                .reversed
-                .map((e) => result(e).toDouble())
-                .toList(),
-            cumulative: true,
-          ),
-          Row(
-            children: [
-              trendMetricCell(number(trendTotal.hours), 'STUNDEN'),
-              trendMetricCell(
-                money(trendTotal.hourly),
-                'HOURLY',
-                outcome: trendTotal.hourly,
+          if (glass)
+            GlassWell(
+              chart: true,
+              child: LedgerChart(
+                values: trend
+                    .reversed
+                    .map((e) => result(e).toDouble())
+                    .toList(),
+                cumulative: true,
               ),
-              trendMetricCell(
-                '${number(trendTotal.roi)}%',
-                'ROI',
-                outcome: trendTotal.roi,
+            )
+          else
+            LedgerChart(
+              values: trend
+                  .reversed
+                  .map((e) => result(e).toDouble())
+                  .toList(),
+              cumulative: true,
+            ),
+          if (glass)
+            GlassWell(
+              padding: const EdgeInsets.all(4),
+              child: Row(
+                children: [
+                  trendMetricCell(number(trendTotal.hours), 'STUNDEN'),
+                  trendMetricCell(
+                    money(trendTotal.hourly),
+                    'HOURLY',
+                    outcome: trendTotal.hourly,
+                  ),
+                  trendMetricCell(
+                    '${number(trendTotal.roi)}%',
+                    'ROI',
+                    outcome: trendTotal.roi,
+                  ),
+                  trendMetricCell(
+                    money(trendTotal.profit),
+                    'NETTO PROFIT',
+                    outcome: trendTotal.profit,
+                  ),
+                ],
               ),
-              trendMetricCell(
-                money(trendTotal.profit),
-                'NETTO PROFIT',
-                outcome: trendTotal.profit,
-              ),
-            ],
-          ),
+            )
+          else
+            Row(
+              children: [
+                trendMetricCell(number(trendTotal.hours), 'STUNDEN'),
+                trendMetricCell(
+                  money(trendTotal.hourly),
+                  'HOURLY',
+                  outcome: trendTotal.hourly,
+                ),
+                trendMetricCell(
+                  '${number(trendTotal.roi)}%',
+                  'ROI',
+                  outcome: trendTotal.roi,
+                ),
+                trendMetricCell(
+                  money(trendTotal.profit),
+                  'NETTO PROFIT',
+                  outcome: trendTotal.profit,
+                ),
+              ],
+            ),
           line(
             'Zeitraum',
             Text('${date(DateTime(now.year, now.month - 2))} – ${date(now)}'),
@@ -1013,8 +1255,17 @@ class _LedgerHomeState extends State<LedgerHome> {
     return text.contains('−') || text.contains('-') ? negative : positive;
   }
 
-  Widget table(List<String> headings, List<List<String>> rows) => LayoutBuilder(
+  /// Overview table. Glass: hairline row rules replace the heavy zebra band,
+  /// header row 11 caps secondary, financial values right-aligned w600 tabular
+  /// and outcome-coloured; [shelf] gives the totals row the shelf treatment
+  /// (fill + accent top rule, CONVERGED §5/§8).
+  Widget table(
+    List<String> headings,
+    List<List<String>> rows, {
+    bool shelf = false,
+  }) => LayoutBuilder(
     builder: (c, bounds) {
+      final t = tokensOf(c);
       Widget cell(
         String text,
         int col, {
@@ -1023,8 +1274,12 @@ class _LedgerHomeState extends State<LedgerHome> {
       }) {
         final isCash = text == 'CG',
             isTournament = text == 'Turnier' && heading;
+        final color = heading
+            ? t?.textSecondary
+            : resultColor(text, metric);
         return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+          // Table row vertical padding 5 with glass (CONVERGED §4).
+          padding: EdgeInsets.symmetric(horizontal: 3, vertical: t != null ? 5 : 4),
           child: Align(
             alignment: col == 0 ? Alignment.centerLeft : Alignment.centerRight,
             child: isCash || isTournament
@@ -1046,17 +1301,24 @@ class _LedgerHomeState extends State<LedgerHome> {
                     ],
                   )
                 : Text(
-                    text,
+                    heading && t != null ? text.toUpperCase() : text,
                     softWrap: true,
                     textAlign: col == 0 ? TextAlign.left : TextAlign.right,
                     style: TextStyle(
                       fontSize: heading
-                          ? 13
+                          ? t != null
+                                ? 11
+                                : 13
                           : bounds.maxWidth < 340
                           ? 11.5
                           : 13,
-                      fontWeight: heading ? FontWeight.w500 : FontWeight.normal,
-                      color: heading ? null : resultColor(text, metric),
+                      fontWeight: heading
+                          ? FontWeight.w500
+                          : t != null && color != null
+                          ? FontWeight.w600
+                          : FontWeight.normal,
+                      letterSpacing: heading && t != null ? 1.0 : null,
+                      color: color,
                     ),
                   ),
           ),
@@ -1072,8 +1334,12 @@ class _LedgerHomeState extends State<LedgerHome> {
         defaultVerticalAlignment: TableCellVerticalAlignment.middle,
         children: [
           TableRow(
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: Color(0xff35505d))),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: t?.headerRule ?? const Color(0xff35505d),
+                ),
+              ),
             ),
             children: [
               for (var i = 0; i < headings.length; i++)
@@ -1082,11 +1348,25 @@ class _LedgerHomeState extends State<LedgerHome> {
           ),
           for (var row = 0; row < rows.length; row++)
             TableRow(
-              decoration: BoxDecoration(
-                color: row.isEven
-                    ? Colors.black.withValues(alpha: .06)
-                    : Colors.transparent,
-              ),
+              decoration: t == null
+                  ? BoxDecoration(
+                      color: row.isEven
+                          ? Colors.black.withValues(alpha: .06)
+                          : Colors.transparent,
+                    )
+                  : BoxDecoration(
+                      color: shelf && row == rows.length - 1
+                          ? t.shelfFill
+                          : null,
+                      border: Border(
+                        top: shelf && row == rows.length - 1
+                            ? BorderSide(color: t.shelfRule)
+                            : BorderSide.none,
+                        bottom: row == rows.length - 1
+                            ? BorderSide.none
+                            : BorderSide(color: t.rowRule),
+                      ),
+                    ),
               children: [
                 for (var col = 0; col < headings.length; col++)
                   cell(
@@ -1138,12 +1418,12 @@ class _LedgerHomeState extends State<LedgerHome> {
                           money(balance, fixed: true),
                           key: const ValueKey('overview-balance'),
                           style: TextStyle(
-                            fontSize: 29,
+                            fontSize: glass ? 28 : 29,
                             fontWeight: FontWeight.w300,
                             color: balance < 0
-                                ? negative
+                                ? (tokensOf(context)?.negative ?? negative)
                                 : balance > 0
-                                ? positive
+                                ? (tokensOf(context)?.positive ?? positive)
                                 : null,
                           ),
                         ),
@@ -1228,6 +1508,7 @@ class _LedgerHomeState extends State<LedgerHome> {
                     money(opening + t.balanceEffect),
                   ],
                 ],
+                shelf: true,
               ),
             ],
           ),
@@ -1436,6 +1717,7 @@ class _LedgerHomeState extends State<LedgerHome> {
       );
     }
 
+    final t = tokensOf(context);
     Widget metric(String v, String label, {num? outcome}) => Expanded(
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
@@ -1446,17 +1728,23 @@ class _LedgerHomeState extends State<LedgerHome> {
               v,
               style: TextStyle(
                 fontSize: 14,
+                fontWeight: t != null ? FontWeight.w600 : null,
                 color: outcome == null || outcome == 0
                     ? null
                     : outcome < 0
-                    ? negative
-                    : positive,
+                    ? (t?.negative ?? negative)
+                    : (t?.positive ?? positive),
               ),
             ),
             const SizedBox(height: 2),
             Text(
               label,
-              style: const TextStyle(color: Color(0xff78a5b7), fontSize: 10),
+              style: TextStyle(
+                color: t?.textTertiary ?? const Color(0xff78a5b7),
+                fontSize: 10,
+                letterSpacing: t != null ? 1.2 : null,
+                fontWeight: t != null ? FontWeight.w500 : null,
+              ),
             ),
           ],
         ),
@@ -1542,7 +1830,14 @@ class _LedgerHomeState extends State<LedgerHome> {
               padding: const EdgeInsets.all(8),
               child: Column(
                 children: [
-                  sessionMetrics(e),
+                  // Recessed trench well: stored data sits apart from the
+                  // card chrome (CONVERGED §8 item 1).
+                  glass
+                      ? GlassWell(
+                          padding: const EdgeInsets.all(4),
+                          child: sessionMetrics(e),
+                        )
+                      : sessionMetrics(e),
                   if (e.s('note').isNotEmpty)
                     line('Notiz', Flexible(child: Text(e.s('note')))),
                   if (e.data['sourceRecord'] != null)
@@ -1598,19 +1893,28 @@ class _LedgerHomeState extends State<LedgerHome> {
   Widget sessions() => list([
     if (included.isEmpty) empty('Keine Einträge für diese Auswahl.'),
     for (final year in included.map((e) => e.start.year).toSet()) ...[
-      Center(
-        child: Container(
-          margin: const EdgeInsets.only(bottom: 18, top: 4),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          decoration: BoxDecoration(
-            color: const Color(0xff0c2732),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Text(
-            '$year',
-            style: const TextStyle(color: Color(0xff88a5b2), fontSize: 13),
-          ),
-        ),
+      Builder(
+        builder: (c) {
+          final t = tokensOf(c);
+          return Center(
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 18, top: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              decoration: BoxDecoration(
+                color: t?.tintTop ?? const Color(0xff0c2732),
+                borderRadius: BorderRadius.circular(16),
+                border: t == null ? null : Border.all(color: t.border),
+              ),
+              child: Text(
+                '$year',
+                style: TextStyle(
+                  color: t?.textTertiary ?? const Color(0xff88a5b2),
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          );
+        },
       ),
       ...included.where((e) => e.start.year == year).map((e) => sessionCard(e)),
     ],
@@ -1671,12 +1975,23 @@ class _LedgerHomeState extends State<LedgerHome> {
           appBar: AppBar(title: const Text('Location Info')),
           body: list([
             card(location['name'], [
-              LedgerChart(
-                values: stats.entries.reversed
-                    .map((e) => result(e).toDouble())
-                    .toList(),
-                cumulative: true,
-              ),
+              if (glass)
+                GlassWell(
+                  chart: true,
+                  child: LedgerChart(
+                    values: stats.entries.reversed
+                        .map((e) => result(e).toDouble())
+                        .toList(),
+                    cumulative: true,
+                  ),
+                )
+              else
+                LedgerChart(
+                  values: stats.entries.reversed
+                      .map((e) => result(e).toDouble())
+                      .toList(),
+                  cumulative: true,
+                ),
               line('Netto Profit', value(stats.profit)),
               line('ROI', Text('${number(stats.roi)} %')),
               line(
@@ -1749,18 +2064,38 @@ class _LedgerHomeState extends State<LedgerHome> {
           onChanged: (v) => setState(() => reportMonths = v!),
         ),
         const SizedBox(height: 16),
-        PeriodProfitChart(
-          buckets: months,
-          monthly: true,
-          money: (n) => money(n),
-        ),
+        if (glass)
+          GlassWell(
+            chart: true,
+            child: PeriodProfitChart(
+              buckets: months,
+              monthly: true,
+              money: (n) => money(n),
+            ),
+          )
+        else
+          PeriodProfitChart(
+            buckets: months,
+            monthly: true,
+            money: (n) => money(n),
+          ),
       ]),
       card('Jahresübersicht', [
-        PeriodProfitChart(
-          buckets: years,
-          monthly: false,
-          money: (n) => money(n),
-        ),
+        if (glass)
+          GlassWell(
+            chart: true,
+            child: PeriodProfitChart(
+              buckets: years,
+              monthly: false,
+              money: (n) => money(n),
+            ),
+          )
+        else
+          PeriodProfitChart(
+            buckets: years,
+            monthly: false,
+            money: (n) => money(n),
+          ),
       ]),
       const Padding(
         padding: EdgeInsets.all(8),
@@ -1780,34 +2115,48 @@ class _LedgerHomeState extends State<LedgerHome> {
       category: trendKind,
       metric: trendMetric,
     );
-    Widget chart(double height) => TrendChart(
-      entries: data,
-      money: (n) => money(n),
-      fill: fill,
-      sessionAxis: trendMetric == 'Netto Profit/Sessions',
-      truePerformance: widget.prefs['truePerformance'] != false,
-      height: height,
-    );
-    Widget control(String label, bool selected, VoidCallback onTap) => Expanded(
-      child: TextButton(
-        style: TextButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 14),
-          minimumSize: const Size(0, 44),
-          foregroundColor: selected ? accent : const Color(0xff7895a1),
-        ),
-        onPressed: onTap,
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+    Widget chart(double height) {
+      final c = TrendChart(
+        entries: data,
+        money: (n) => money(n),
+        fill: fill,
+        sessionAxis: trendMetric == 'Netto Profit/Sessions',
+        truePerformance: widget.prefs['truePerformance'] != false,
+        height: height,
+      );
+      // Plot in a recessed well (CONVERGED §8 item 4).
+      return glass ? GlassWell(chart: true, child: c) : c;
+    }
+    Widget control(String label, bool selected, VoidCallback onTap) {
+      final t = tokensOf(context);
+      return Expanded(
+        child: TextButton(
+          style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 14),
+            minimumSize: const Size(0, 44),
+            backgroundColor: t != null && selected ? glassAccent : null,
+            foregroundColor: t != null
+                ? selected
+                      ? Colors.white
+                      : t.textSecondary
+                : selected
+                ? accent
+                : const Color(0xff7895a1),
+          ),
+          onPressed: onTap,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+              ),
             ),
           ),
         ),
-      ),
-    );
+      );
+    }
     return list([
       surface(
         semanticContainer: false,
@@ -2887,11 +3236,13 @@ class _LedgerHomeState extends State<LedgerHome> {
     final elapsed =
         now.difference(e.start).inSeconds - e.n('breakSeconds') - breakNow;
     return list([
-      card(paused ? 'Session pausiert' : 'Session läuft', [
-        Text(
-          '${(elapsed ~/ 3600).toString().padLeft(2, '0')}:${((elapsed % 3600) ~/ 60).toString().padLeft(2, '0')}:${(elapsed % 60).toString().padLeft(2, '0')}',
-          style: const TextStyle(fontSize: 48, color: accent),
-        ),
+      card(
+        paused ? 'Session pausiert' : 'Session läuft',
+        [
+          Text(
+            '${(elapsed ~/ 3600).toString().padLeft(2, '0')}:${((elapsed % 3600) ~/ 60).toString().padLeft(2, '0')}:${(elapsed % 60).toString().padLeft(2, '0')}',
+            style: const TextStyle(fontSize: 48, color: accent),
+          ),
         Text('${e.kind} · ${name(locations, e.s('location'))}'),
         line('Investiert', value(e.invested)),
         line('Rebuys / Add-ons', Text('${e.n('rebuys')} / ${e.n('addOns')}')),
@@ -2984,18 +3335,44 @@ class _LedgerHomeState extends State<LedgerHome> {
           },
           child: const Text('Verwerfen'),
         ),
-      ]),
+        ],
+        // Live indicator: single 8 px cyan dot, calm/static (CONVERGED §5 —
+        // static variant, no pulse).
+        titleLeading: glass
+            ? Container(
+                width: 8,
+                height: 8,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: accent,
+                ),
+              )
+            : null,
+      ),
       card('Session-Ereignisse', [
-        ...e.events.reversed.map(
-          (v) => line(
-            DateFormat.Hm().format(DateTime.parse(v['at']).toLocal()),
-            Flexible(
-              child: Text(
-                '${eventName(v['kind'])} · ${(v['note']?.toString().isNotEmpty == true ? v['note'] : (v['value'] == null ? '' : money(v['value'])))}',
-              ),
-            ),
+        for (final (i, v) in e.events.reversed.indexed)
+          Builder(
+            builder: (c) {
+              final row = line(
+                DateFormat.Hm().format(DateTime.parse(v['at']).toLocal()),
+                Flexible(
+                  child: Text(
+                    '${eventName(v['kind'])} · ${(v['note']?.toString().isNotEmpty == true ? v['note'] : (v['value'] == null ? '' : money(v['value'])))}',
+                  ),
+                ),
+              );
+              final t = tokensOf(c);
+              // Event hairlines: separate stacked events with the row rule
+              // instead of spacing alone (CONVERGED §5).
+              if (t == null || i == e.events.length - 1) return row;
+              return Container(
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: t.rowRule)),
+                ),
+                child: row,
+              );
+            },
           ),
-        ),
       ]),
     ]);
   }
@@ -3228,14 +3605,22 @@ class LedgerChart extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
     height: 180,
     child: values.isEmpty
-        ? const Center(
+        ? Center(
             child: Text(
               'Noch keine Daten',
-              style: TextStyle(color: Colors.blueGrey),
+              style: TextStyle(
+                color: tokensOf(context)?.textSecondary ?? Colors.blueGrey,
+              ),
             ),
           )
         : CustomPaint(
-            painter: _Chart(values, cumulative, fill, dates),
+            painter: _Chart(
+              values,
+              cumulative,
+              fill,
+              dates,
+              tokensOf(context),
+            ),
             size: Size.infinite,
           ),
   );
@@ -3245,9 +3630,11 @@ class _Chart extends CustomPainter {
   final List<double> data;
   final bool cumulative, fill;
   final List<DateTime>? dates;
-  _Chart(this.data, this.cumulative, this.fill, this.dates);
+  final GlassTokens? t;
+  _Chart(this.data, this.cumulative, this.fill, this.dates, [this.t]);
   @override
   void paint(Canvas canvas, Size size) {
+    final tk = t;
     final values = <double>[0];
     double total = 0;
     for (final v in data) {
@@ -3259,7 +3646,7 @@ class _Chart extends CustomPainter {
     final span = high == low ? 1 : high - low;
     final w = size.width, h = size.height - 30;
     final grid = Paint()
-      ..color = Colors.blueGrey.withValues(alpha: .25)
+      ..color = tk?.gridLine ?? Colors.blueGrey.withValues(alpha: .25)
       ..strokeWidth = 1;
     for (var i = 0; i < 4; i++) {
       canvas.drawLine(Offset(0, i * h / 3), Offset(w, i * h / 3), grid);
@@ -3289,20 +3676,69 @@ class _Chart extends CustomPainter {
         ..lineTo(w, h)
         ..lineTo(0, h)
         ..close();
-      canvas.drawPath(area, Paint()..color = accent.withValues(alpha: .12));
+      if (tk == null) {
+        canvas.drawPath(area, Paint()..color = accent.withValues(alpha: .12));
+      } else {
+        canvas.drawPath(
+          area,
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [tk.chartArea, tk.chartArea.withValues(alpha: 0)],
+            ).createShader(Rect.fromLTWH(0, 0, w, h)),
+        );
+      }
     }
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = accent
-        ..strokeWidth = 2.5
-        ..style = PaintingStyle.stroke,
-    );
+    // Glass: labelled dashed zero baseline + white line with cyan glow
+    // (CONVERGED §5/§7 item 4); unchanged accent line without glass.
+    if (tk != null) {
+      final zeroY = h - (0 - low) / span * h;
+      final zero = Paint()
+        ..color = tk.zeroBaseline
+        ..strokeWidth = 1;
+      for (double x = 0; x < w; x += 9) {
+        canvas.drawLine(
+          Offset(x, zeroY),
+          Offset(x + 5 > w ? w : x + 5, zeroY),
+          zero,
+        );
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = accent.withValues(alpha: .30)
+          ..strokeWidth = 4
+          ..style = PaintingStyle.stroke
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+      );
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = tk.chartLine
+          ..strokeWidth = 2.5
+          ..style = PaintingStyle.stroke,
+      );
+    } else {
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = accent
+          ..strokeWidth = 2.5
+          ..style = PaintingStyle.stroke,
+      );
+    }
     for (final tuple in [(low, h), (high, 0.0)]) {
       final p = TextPainter(
         text: TextSpan(
           text: (tuple.$1 / unit).toStringAsFixed(2),
-          style: const TextStyle(color: Colors.blueGrey, fontSize: 10),
+          style: TextStyle(
+            color: tk?.axisLabel ?? Colors.blueGrey,
+            fontSize: 10,
+            fontFeatures: tk == null
+                ? null
+                : const [FontFeature.tabularFigures()],
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();

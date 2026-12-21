@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import 'domain.dart';
+import 'glass.dart';
 import 'repository.dart';
 import 'device_services.dart';
 
@@ -61,7 +62,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.dispose();
   }
 
-  Widget group(String name, List<Widget> children) => Card(
+  Widget group(String name, List<Widget> children) => glassSurface(
+    context,
     margin: const EdgeInsets.only(bottom: 16),
     child: Padding(
       padding: const EdgeInsets.all(16),
@@ -316,12 +318,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         'Liquid-Glass-Design',
                         'glass',
                         help:
-                            'Experiment: transluzente Glas-Flächen für App-Bar, Karten und Menü. Nach dem Speichern aktiv.',
+                            'Tiefsee Glass: froste Glas-Flächen für App-Bar, Karten, Menü und Diagramme. Nach dem Speichern aktiv. Aus zeigt das bisherige Design.',
                       ),
                       toggle(
                         'Schatten / Transparenz reduzieren',
                         'reduceEffects',
-                        help: 'Das lokale Design verwendet bereits reduzierte Schatten.',
+                        help:
+                            'Mit Tiefsee Glass: Blur aus, Flächen flach gefärbt, keine Animationen.',
                       ),
                     ]),
                     group('Sonstiges', [

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import 'domain.dart';
+import 'glass.dart';
 import 'staking.dart';
 
 String eventName(String kind) => switch (kind) {
@@ -130,6 +131,7 @@ class SessionChart extends StatelessWidget {
     // The profit line is a gradient ending green/red with the final result;
     // the legend swatch follows that direction instead of claiming a solid
     // red line.
+    final t = tokensOf(context);
     final profitUp =
         stackPoints(
           entry,
@@ -145,13 +147,31 @@ class SessionChart extends StatelessWidget {
           button: true,
           child: InkWell(
             onTap: () => showEvents(context),
-            child: SizedBox(
-              height: 180,
-              child: CustomPaint(
-                painter: _SessionPainter(entry, active, truePerformance),
-                size: Size.infinite,
-              ),
-            ),
+            // Chart plot in a recessed well (CONVERGED §8 item 4).
+            child: t == null
+                ? SizedBox(
+                    height: 180,
+                    child: CustomPaint(
+                      painter: _SessionPainter(entry, active, truePerformance),
+                      size: Size.infinite,
+                    ),
+                  )
+                : GlassWell(
+                    chart: true,
+                    padding: const EdgeInsets.all(8),
+                    child: SizedBox(
+                      height: 180,
+                      child: CustomPaint(
+                        painter: _SessionPainter(
+                          entry,
+                          active,
+                          truePerformance,
+                          t,
+                        ),
+                        size: Size.infinite,
+                      ),
+                    ),
+                  ),
           ),
         ),
         Padding(
@@ -162,21 +182,33 @@ class SessionChart extends StatelessWidget {
             children: [
               Text(
                 '┄ STACK',
-                style: TextStyle(color: Color(0xff62c0da), fontSize: 11),
+                style: TextStyle(
+                  color: t?.stackTrace ?? const Color(0xff62c0da),
+                  fontSize: 11,
+                ),
               ),
-              Text('&', style: TextStyle(color: Colors.blueGrey, fontSize: 11)),
+              Text(
+                '&',
+                style: TextStyle(
+                  color: t?.textSecondary ?? Colors.blueGrey,
+                  fontSize: 11,
+                ),
+              ),
               Text(
                 '━ PROFIT',
                 style: TextStyle(
                   color: profitUp
-                      ? const Color(0xff21da16)
-                      : const Color(0xfff15d6b),
+                      ? t?.positive ?? const Color(0xff21da16)
+                      : t?.negative ?? const Color(0xfff15d6b),
                   fontSize: 11,
                 ),
               ),
               Text(
                 'R Rebuy · A Add-on · N Notiz',
-                style: TextStyle(color: Colors.blueGrey, fontSize: 10),
+                style: TextStyle(
+                  color: t?.textTertiary ?? Colors.blueGrey,
+                  fontSize: 10,
+                ),
               ),
             ],
           ),
@@ -189,9 +221,11 @@ class SessionChart extends StatelessWidget {
 class _SessionPainter extends CustomPainter {
   final Entry entry;
   final bool active, truePerformance;
-  _SessionPainter(this.entry, this.active, this.truePerformance);
+  final GlassTokens? t;
+  _SessionPainter(this.entry, this.active, this.truePerformance, [this.t]);
   @override
   void paint(Canvas canvas, Size size) {
+    final tk = t;
     final points = stackPoints(
       entry,
       active: active,
@@ -207,7 +241,7 @@ class _SessionPainter extends CustomPainter {
         : (d.difference(entry.start).inMilliseconds / span).clamp(0, 1) * w;
     double y(int n) => bottom - (n - low) / delta * (bottom - top);
     final grid = Paint()
-      ..color = Colors.blueGrey.withValues(alpha: .23)
+      ..color = tk?.gridLine ?? Colors.blueGrey.withValues(alpha: .23)
       ..strokeWidth = 1;
     for (var i = 0; i < 4; i++) {
       final line = top + (bottom - top) * i / 3;
@@ -240,21 +274,35 @@ class _SessionPainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            const Color(0xff21da16).withValues(alpha: .27),
-            const Color(0xfff15d6b).withValues(alpha: .07),
-            const Color(0xfff15d6b).withValues(alpha: .30),
+            (tk?.positive ?? const Color(0xff21da16)).withValues(alpha: .27),
+            (tk?.negative ?? const Color(0xfff15d6b)).withValues(alpha: .07),
+            (tk?.negative ?? const Color(0xfff15d6b)).withValues(alpha: .30),
           ],
           stops: [0, zeroFraction, 1],
         ).createShader(plot),
     );
     canvas.restore();
-    canvas.drawLine(
-      Offset(0, zeroY),
-      Offset(w, zeroY),
-      Paint()
-        ..color = const Color(0xffadccd7)
-        ..strokeWidth = 1.2,
-    );
+    if (tk == null) {
+      canvas.drawLine(
+        Offset(0, zeroY),
+        Offset(w, zeroY),
+        Paint()
+          ..color = const Color(0xffadccd7)
+          ..strokeWidth = 1.2,
+      );
+    } else {
+      // Labelled dashed zero baseline, always visible (AGENTS/CONVERGED §7).
+      final zero = Paint()
+        ..color = tk.zeroBaseline
+        ..strokeWidth = 1.2;
+      for (double dx = 0; dx < w; dx += 9) {
+        canvas.drawLine(
+          Offset(dx, zeroY),
+          Offset(dx + 5 > w ? w : dx + 5, zeroY),
+          zero,
+        );
+      }
+    }
     final dashed = Path();
     for (final metric in stackPath.computeMetrics()) {
       for (var start = 0.0; start < metric.length; start += 8) {
@@ -267,7 +315,7 @@ class _SessionPainter extends CustomPainter {
     canvas.drawPath(
       dashed,
       Paint()
-        ..color = const Color(0xff62c0da)
+        ..color = tk?.stackTrace ?? const Color(0xff62c0da)
         ..strokeWidth = 1.9
         ..style = PaintingStyle.stroke,
     );
@@ -279,20 +327,23 @@ class _SessionPainter extends CustomPainter {
             const Color(0xffd2b44c),
             const Color(0xffef9a64),
             points.last.profit > 0
-                ? const Color(0xff21da16)
-                : const Color(0xfff15d6b),
+                ? tk?.positive ?? const Color(0xff21da16)
+                : tk?.negative ?? const Color(0xfff15d6b),
           ],
         ).createShader(plot)
         ..strokeWidth = 2
         ..style = PaintingStyle.stroke,
     );
     final zeroLabel = TextPainter(
-      text: const TextSpan(
+      text: TextSpan(
         text: '0',
         style: TextStyle(
           fontSize: 10,
-          color: Color(0xffdceaf0),
+          color: tk?.textPrimary ?? const Color(0xffdceaf0),
           fontWeight: FontWeight.bold,
+          fontFeatures: tk == null
+              ? null
+              : const [FontFeature.tabularFigures()],
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -307,7 +358,7 @@ class _SessionPainter extends CustomPainter {
         Offset(dx, top),
         Offset(dx, bottom),
         Paint()
-          ..color = Colors.blueGrey.withValues(alpha: .45)
+          ..color = tk?.gridLine ?? Colors.blueGrey.withValues(alpha: .45)
           ..strokeWidth = 1,
       );
       final text = TextPainter(
@@ -317,7 +368,13 @@ class _SessionPainter extends CustomPainter {
               : e['kind'] == 'addon'
               ? 'A'
               : 'N',
-          style: const TextStyle(fontSize: 10, color: Colors.blueGrey),
+          style: TextStyle(
+            fontSize: 10,
+            color: tk?.axisLabel ?? Colors.blueGrey,
+            fontFeatures: tk == null
+                ? null
+                : const [FontFeature.tabularFigures()],
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
@@ -328,7 +385,13 @@ class _SessionPainter extends CustomPainter {
         text: TextSpan(
           text: ('${(tuple.$1 / unit).toStringAsFixed(2)} ${entry.currency}')
               .replaceAll('.', ','),
-          style: const TextStyle(fontSize: 9, color: Colors.blueGrey),
+          style: TextStyle(
+            fontSize: tk == null ? 9 : 10,
+            color: tk?.axisLabel ?? Colors.blueGrey,
+            fontFeatures: tk == null
+                ? null
+                : const [FontFeature.tabularFigures()],
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
