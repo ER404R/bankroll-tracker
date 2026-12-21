@@ -397,6 +397,33 @@ class _LedgerHomeState extends State<LedgerHome> {
     await refresh();
   }
 
+  Future<void> addSheet() => showModalBottomSheet<void>(
+    context: context,
+    builder: (c) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.edit_outlined),
+            title: const Text('Session eintragen'),
+            onTap: () {
+              Navigator.pop(c);
+              form();
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.play_arrow),
+            title: const Text('Live Session starten'),
+            onTap: () {
+              Navigator.pop(c);
+              setState(() => page = 2);
+            },
+          ),
+        ],
+      ),
+    ),
+  );
+
   Widget card(String title, List<Widget> children, {Widget? trailing}) => Card(
     semanticContainer: false,
     child: Padding(
@@ -483,12 +510,21 @@ class _LedgerHomeState extends State<LedgerHome> {
                 onPressed: filters,
                 icon: Icon(Icons.tune, color: filter.active ? accent : null),
               ),
+            // With floating buttons disabled the FAB disappears; keep an
+            // alternate add-entry path reachable.
+            if (widget.prefs['floatingButtons'] == false && page != 2)
+              IconButton(
+                key: const ValueKey('appbar-add'),
+                tooltip: 'Eintrag hinzufügen',
+                onPressed: addSheet,
+                icon: const Icon(Icons.add),
+              ),
             if (page == 0)
               IconButton(
                 tooltip: 'Mitteilungen',
                 onPressed: () => info(
                   'Mitteilungen',
-                  'Keine lokalen Mitteilungen. Ein Benachrichtigungsdienst ist nicht eingerichtet.',
+                  'Es gibt keinen Mitteilungs-Feed. Lokale Pausen-Erinnerungen für laufende Sessions können in Settings unter „Benachrichtigungen“ aktiviert und im Live-Modus während einer Pause gesetzt werden.',
                 ),
                 icon: const Icon(Icons.notifications_none),
               ),
@@ -667,32 +703,7 @@ class _LedgerHomeState extends State<LedgerHome> {
                 }
                 return widget.prefs['floatingButtons'] != false && page != 2
                     ? FloatingActionButton(
-                        onPressed: () => showModalBottomSheet(
-                          context: context,
-                          builder: (c) => SafeArea(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                ListTile(
-                                  leading: const Icon(Icons.edit_outlined),
-                                  title: const Text('Session eintragen'),
-                                  onTap: () {
-                                    Navigator.pop(c);
-                                    form();
-                                  },
-                                ),
-                                ListTile(
-                                  leading: const Icon(Icons.play_arrow),
-                                  title: const Text('Live Session starten'),
-                                  onTap: () {
-                                    Navigator.pop(c);
-                                    setState(() => page = 2);
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
+                        onPressed: addSheet,
                         child: const Icon(Icons.add),
                       )
                     : const SizedBox.shrink();
@@ -755,6 +766,37 @@ class _LedgerHomeState extends State<LedgerHome> {
     ),
   );
 
+  /// Single-value metric cell for the Home 3-month trend (SPEC §5), styled
+  /// like monthMetric but without the current/previous pair.
+  Widget trendMetricCell(String value, String label, {num? outcome}) => Expanded(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 2),
+      child: Column(
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: 13,
+                color: outcome == null || outcome == 0
+                    ? null
+                    : outcome < 0
+                    ? negative
+                    : positive,
+              ),
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            label,
+            style: const TextStyle(color: Color(0xff78a5b7), fontSize: 9),
+          ),
+        ],
+      ),
+    ),
+  );
+
   Widget home() {
     final now = DateTime.now();
     final current = all
@@ -775,6 +817,16 @@ class _LedgerHomeState extends State<LedgerHome> {
         )
         .toList();
     final a = totals(current), b = totals(prev);
+    // The 3-month trend excludes future entries, matching reports.dart.
+    final trend = all
+        .where(
+          (e) =>
+              e.start.isAfter(DateTime(now.year, now.month - 2)) &&
+              !e.start.isAfter(now) &&
+              e.currency == reportCurrency,
+        )
+        .toList();
+    final trendTotal = totals(trend);
     return list([
       const Text(
         'Deine letzte Session',
@@ -834,25 +886,51 @@ class _LedgerHomeState extends State<LedgerHome> {
           ],
         ),
       ]),
-      card('3-Monats-Trend', [
-        LedgerChart(
-          values: all
-              .where(
-                (e) =>
-                    e.start.isAfter(DateTime(now.year, now.month - 2)) &&
-                    e.currency == reportCurrency,
-              )
-              .toList()
-              .reversed
-              .map((e) => result(e).toDouble())
-              .toList(),
-          cumulative: true,
+      card(
+        '3-Monats-Trend',
+        [
+          LedgerChart(
+            values: trend
+                .reversed
+                .map((e) => result(e).toDouble())
+                .toList(),
+            cumulative: true,
+          ),
+          Row(
+            children: [
+              trendMetricCell(number(trendTotal.hours), 'STUNDEN'),
+              trendMetricCell(
+                money(trendTotal.hourly),
+                'HOURLY',
+                outcome: trendTotal.hourly,
+              ),
+              trendMetricCell(
+                '${number(trendTotal.roi)}%',
+                'ROI',
+                outcome: trendTotal.roi,
+              ),
+              trendMetricCell(
+                money(trendTotal.profit),
+                'NETTO PROFIT',
+                outcome: trendTotal.profit,
+              ),
+            ],
+          ),
+          line(
+            'Zeitraum',
+            Text('${date(DateTime(now.year, now.month - 2))} – ${date(now)}'),
+          ),
+        ],
+        trailing: IconButton(
+          visualDensity: VisualDensity.compact,
+          tooltip: 'Hilfe zum 3-Monats-Trend',
+          icon: const Icon(Icons.help_outline, size: 18),
+          onPressed: () => info(
+            '3-Monats-Trend',
+            'Zeigt die kumulativen Ergebnisse seit ${date(DateTime(now.year, now.month - 2))}. Stunden, Stundensatz, ROI und Netto-Profit rechnen denselben Zeitraum; Einträge in der Zukunft bleiben unberücksichtigt.',
+          ),
         ),
-        line(
-          'Zeitraum',
-          Text('${date(DateTime(now.year, now.month - 2))} – ${date(now)}'),
-        ),
-      ]),
+      ),
     ]);
   }
 
@@ -875,14 +953,9 @@ class _LedgerHomeState extends State<LedgerHome> {
       return null;
     }
     if (metric.toLowerCase().contains('gewonn')) {
-      final value = double.tryParse(
-        text.replaceAll('%', '').replaceAll(',', '.').trim(),
-      );
-      return value == null
-          ? null
-          : value >= 50
-          ? positive
-          : negative;
+      // Win share has no sign semantics; keep it neutral instead of colouring
+      // by an arbitrary 50 % threshold.
+      return null;
     }
     return text.contains('−') || text.contains('-') ? negative : positive;
   }
@@ -983,6 +1056,7 @@ class _LedgerHomeState extends State<LedgerHome> {
     final opening = bankrolls
         .where((b) => b['currency'] == reportCurrency)
         .fold<int>(0, (n, b) => n + (b['opening'] as int? ?? 0));
+    final balance = opening + t.balanceEffect;
     final columns = [cg, tr, t];
     return list([
       Card(
@@ -1008,14 +1082,16 @@ class _LedgerHomeState extends State<LedgerHome> {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
-                          money(opening + t.balanceEffect, fixed: true),
+                          money(balance, fixed: true),
                           key: const ValueKey('overview-balance'),
                           style: TextStyle(
                             fontSize: 29,
                             fontWeight: FontWeight.w300,
-                            color: opening + t.balanceEffect < 0
+                            color: balance < 0
                                 ? negative
-                                : positive,
+                                : balance > 0
+                                ? positive
+                                : null,
                           ),
                         ),
                       ),
@@ -1515,7 +1591,7 @@ class _LedgerHomeState extends State<LedgerHome> {
         child: ListTile(
           title: Text(location['name']),
           subtitle: Text(
-            '${location['room'] ?? 'Home Game'} · ${location['currency'] ?? 'EUR'}\n${stats.entries.length} Einträge · ${number(stats.hours)} h · ${number(stats.win)} % gewonnen',
+            '${location['room'] ?? 'Home Game'} · ${location['currency'] ?? 'EUR'}\n${stats.entries.length} Einträge · ${number(stats.hours)} h · ${money(stats.hourly)}/h · ${number(stats.win)} % gewonnen',
           ),
           isThreeLine: true,
           trailing: value(stats.profit),
@@ -1525,6 +1601,16 @@ class _LedgerHomeState extends State<LedgerHome> {
     }),
   ]);
   void locationDetail(Json location, Totals stats) {
+    // SPEC §6.4: gain distribution and best sessions belong to the detail.
+    final wins = stats.sessions.where((e) => result(e) > 0).toList(),
+        losses = stats.sessions.where((e) => result(e) < 0).toList(),
+        evens = stats.sessions.length -
+            stats.sessions.where((e) => result(e) != 0).length;
+    final winSum = wins.fold<int>(0, (n, e) => n + result(e)),
+        lossSum = losses.fold<int>(0, (n, e) => n + result(e));
+    final best = (stats.sessions.toList()
+          ..sort((a, b) => result(b).compareTo(result(a))))
+        .take(5);
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -1559,6 +1645,31 @@ class _LedgerHomeState extends State<LedgerHome> {
                 ),
               ),
             ]),
+            card('Verteilung der Gewinne', [
+              line(
+                'Gewonne Sessions',
+                Text('${wins.length} · ${money(winSum)}'),
+              ),
+              line(
+                'Verlorene Sessions',
+                Text('${losses.length} · ${money(lossSum)}'),
+              ),
+              line('Unentschiedene Sessions', Text('$evens')),
+              if (winSum - lossSum > 0)
+                line(
+                  'Gewinnanteil',
+                  Text('${number(100 * winSum / (winSum - lossSum))} %'),
+                ),
+            ]),
+            if (best.isNotEmpty)
+              card('Beste Sessions', [
+                ...best.map(
+                  (e) => line(
+                    '${date(e.start)} · ${sessionGameLabel(e, games.where((g) => g['id'] == e.s('game')).firstOrNull)}',
+                    value(result(e)),
+                  ),
+                ),
+              ]),
             ...stats.entries.map((e) => sessionCard(e)),
           ]),
         ),
@@ -2119,6 +2230,7 @@ class _LedgerHomeState extends State<LedgerHome> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 TextField(
+                  key: const ValueKey('def-name'),
                   controller: n,
                   decoration: const InputDecoration(labelText: 'Name'),
                 ),
@@ -2181,14 +2293,15 @@ class _LedgerHomeState extends State<LedgerHome> {
                     onChanged: (s) => d['limit'] = s,
                   ),
                   for (final pair in [
-                    ('Small Blind', sb),
-                    ('Big Blind', bb),
-                    ('Third Blind', third),
-                    ('Ante', ante),
+                    ('Small Blind', sb, 'def-small-blind'),
+                    ('Big Blind', bb, 'def-big-blind'),
+                    ('Third Blind', third, 'def-third-blind'),
+                    ('Ante', ante, 'def-ante'),
                   ])
                     Padding(
                       padding: const EdgeInsets.only(top: 14),
                       child: TextField(
+                        key: ValueKey(pair.$3),
                         controller: pair.$2,
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
@@ -2317,7 +2430,10 @@ class _LedgerHomeState extends State<LedgerHome> {
                       d['thirdBlind'],
                       d['ante'],
                     ].any((v) => v < 0)) {
-                      throw const FormatException('Blinds müssen positiv sein');
+                      // Zero blinds are valid (e.g. tournament start levels).
+                      throw const FormatException(
+                        'Blinds dürfen nicht negativ sein',
+                      );
                     }
                   }
                   if (existing != null &&
@@ -2654,10 +2770,12 @@ class _LedgerHomeState extends State<LedgerHome> {
                     'Alle Einträge löschen?',
                     'Alle Sessions, Finanzbewegungen, die laufende Session und Migrationsarchive auf diesem Gerät werden dauerhaft gelöscht.',
                   )) {
-                    await guarded(() async {
-                      await repo.clearLocal();
+                    await guarded(repo.clearLocal);
+                    // The data deletion must not be reported as failed when
+                    // only the reminder cancellation fails.
+                    try {
                       await DeviceServices.cancelReminder();
-                    });
+                    } catch (_) {}
                     if (mounted) Navigator.pop(context);
                   }
                 },
@@ -2673,7 +2791,9 @@ class _LedgerHomeState extends State<LedgerHome> {
                     'Gesamte lokale App zurücksetzen?',
                     'Alle Einträge, Bankrolls mit Startkapital, Definitionen, Spieler, Einstellungen und laufenden Sessions werden dauerhaft gelöscht. Es gibt keine Cloud-Kopie.',
                   )) {
-                    await DeviceServices.cancelReminder();
+                    try {
+                      await DeviceServices.cancelReminder();
+                    } catch (_) {}
                     await guarded(repo.resetAll);
                     await widget.onPreferences();
                     if (mounted) Navigator.pop(context);
@@ -3018,10 +3138,11 @@ class _LedgerHomeState extends State<LedgerHome> {
           now.difference(DateTime.parse(at)).inSeconds;
       l['events'] = [
         ...Entry(l).events,
-        {'kind': 'break', 'at': at, 'end': now.toIso8601String()},
+        // UTC like every other event timestamp; local ISO would mix zones.
+        {'kind': 'break', 'at': at, 'end': now.toUtc().toIso8601String()},
       ];
     }
-    l['end'] = now.toIso8601String();
+    l['end'] = now.toUtc().toIso8601String();
     await Navigator.push(
       context,
       MaterialPageRoute(
