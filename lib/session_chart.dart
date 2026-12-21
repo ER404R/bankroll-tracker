@@ -126,47 +126,64 @@ class SessionChart extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Semantics(
-        label: 'Stack gestrichelt, Profit als Farbverlauf mit Fläche und Nulllinie. Erfasste Ereignisse öffnen.',
-        button: true,
-        child: InkWell(
-          onTap: () => showEvents(context),
-          child: SizedBox(
-            height: 180,
-            child: CustomPaint(
-              painter: _SessionPainter(entry, active, truePerformance),
-              size: Size.infinite,
+  Widget build(BuildContext context) {
+    // The profit line is a gradient ending green/red with the final result;
+    // the legend swatch follows that direction instead of claiming a solid
+    // red line.
+    final profitUp =
+        stackPoints(
+          entry,
+          active: active,
+          truePerformance: truePerformance,
+        ).last.profit >
+        0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          label: 'Stack gestrichelt, Profit als Farbverlauf mit Fläche und Nulllinie. Erfasste Ereignisse öffnen.',
+          button: true,
+          child: InkWell(
+            onTap: () => showEvents(context),
+            child: SizedBox(
+              height: 180,
+              child: CustomPaint(
+                painter: _SessionPainter(entry, active, truePerformance),
+                size: Size.infinite,
+              ),
             ),
           ),
         ),
-      ),
-      const Padding(
-        padding: EdgeInsets.only(top: 5),
-        child: Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            Text(
-              '┄ STACK',
-              style: TextStyle(color: Color(0xff62c0da), fontSize: 11),
-            ),
-            Text('&', style: TextStyle(color: Colors.blueGrey, fontSize: 11)),
-            Text(
-              '━ PROFIT',
-              style: TextStyle(color: Color(0xfff15d6b), fontSize: 11),
-            ),
-            Text(
-              'R Rebuy · A Add-on · N Notiz',
-              style: TextStyle(color: Colors.blueGrey, fontSize: 10),
-            ),
-          ],
+        Padding(
+          padding: const EdgeInsets.only(top: 5),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              Text(
+                '┄ STACK',
+                style: TextStyle(color: Color(0xff62c0da), fontSize: 11),
+              ),
+              Text('&', style: TextStyle(color: Colors.blueGrey, fontSize: 11)),
+              Text(
+                '━ PROFIT',
+                style: TextStyle(
+                  color: profitUp
+                      ? const Color(0xff21da16)
+                      : const Color(0xfff15d6b),
+                  fontSize: 11,
+                ),
+              ),
+              Text(
+                'R Rebuy · A Add-on · N Notiz',
+                style: TextStyle(color: Colors.blueGrey, fontSize: 10),
+              ),
+            ],
+          ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 class _SessionPainter extends CustomPainter {
