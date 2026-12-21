@@ -429,11 +429,13 @@ class GlassCard extends StatelessWidget {
   );
 }
 
-/// Glass treatment for the app bar: bounded frost, flat canvas tint, top sheen
+/// Glass treatment for the app bar: flat near-opaque canvas tint, top sheen
 /// and a hairline bottom edge. Intended for `AppBar.flexibleSpace` (the bar
-/// stretches it to the full bar size). The bar background itself carries the
-/// same flat tint in the glass theme so the whole bar (including the tab row)
-/// stays tinted.
+/// stretches it to the full bar size). No backdrop blur: the device-review
+/// pass measured a saturated seam along a bounded blur's bottom edge on every
+/// page, and the near-opaque fill makes the frost invisible anyway. The bar
+/// background itself carries the same flat tint in the glass theme so the
+/// whole bar (including the tab row) stays tinted.
 class GlassAppBarSheen extends StatelessWidget {
   const GlassAppBarSheen({super.key});
 
@@ -459,15 +461,11 @@ class GlassAppBarSheen extends StatelessWidget {
               child: const SizedBox.expand(),
             ),
     );
-    if (t.reduceEffects) return panel;
-    return BackdropFilter(
-      filterConfig: ImageFilterConfig.blur(
-        sigmaX: 24,
-        sigmaY: 24,
-        bounded: true,
-      ),
-      child: panel,
-    );
+    // No backdrop blur here on purpose: the device-review pass measured a
+    // saturated seam along the blur region's bottom edge (app bar/body
+    // boundary) on every page. The bar fill is near-opaque (0.78) anyway, so
+    // the flat tint + hairline + sheen carry the treatment without the blur.
+    return panel;
   }
 }
 
@@ -563,9 +561,9 @@ class GlassDrawerPanel extends StatelessWidget {
 }
 
 /// The only solid surface: a solid accent FAB with a white top sheen and a
-/// cyan glow shadow (CONVERGED §5). Press feedback scales to 0.94. Without the
-/// glass design this is the plain theme [FloatingActionButton], pixel-identical
-/// to today.
+/// muted cyan glow shadow (CONVERGED §5, toned down per owner review). Press
+/// feedback scales to 0.94. Without the glass design this is the plain theme
+/// [FloatingActionButton], pixel-identical to today.
 class GlassFab extends StatelessWidget {
   final VoidCallback? onPressed;
   final Widget child;
@@ -618,10 +616,12 @@ class _GlassFabBodyState extends State<_GlassFabBody> {
             shape: BoxShape.circle,
             color: glassAccent,
             boxShadow: [
+              // Owner review: the FAB glow read too bright — halved alpha and
+              // a tighter blur keep the "solid surface" cue without the halo.
               BoxShadow(
-                color: glassAccent.withValues(alpha: _pressed ? .45 : .35),
-                blurRadius: 18,
-                offset: const Offset(0, 6),
+                color: glassAccent.withValues(alpha: _pressed ? .30 : .16),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
               ),
             ],
           ),
@@ -631,7 +631,7 @@ class _GlassFabBodyState extends State<_GlassFabBody> {
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Color(0x59FFFFFF), Color(0x00FFFFFF)],
+                  colors: [Color(0x33FFFFFF), Color(0x00FFFFFF)],
                   stops: [0, .45],
                 ),
               ),

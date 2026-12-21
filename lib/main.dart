@@ -1784,7 +1784,8 @@ class _LedgerHomeState extends State<LedgerHome> {
             metric(
               locations
                       .where((l) => l['id'] == e.s('location'))
-                      .map((l) => '${l['room']}')
+                      .map((l) => (l['room'] ?? '').toString())
+                      .where((r) => r.trim().isNotEmpty)
                       .firstOrNull ??
                   '—',
               'ART',
