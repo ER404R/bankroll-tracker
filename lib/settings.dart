@@ -96,7 +96,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       items: values
           .map((v) => DropdownMenuItem(value: v, child: Text(v)))
           .toList(),
-      onChanged: (v) => prefs[key] = v,
+      // setState so the displayed selection follows the stored value; a plain
+      // assignment leaves the dropdown stale until an unrelated rebuild.
+      onChanged: (v) => setState(() => prefs[key] = v),
     ),
   );
   Widget input(String label, String key) => Padding(
@@ -268,10 +270,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                         value: prefs['biometric'] == true,
                         onChanged: (v) async {
+                          // Device credentials are only required when the lock
+                          // is turned ON. Turning it OFF must always succeed,
+                          // otherwise the lock could never be disabled again.
                           try {
-                            if (await DeviceServices.authenticate()) {
-                              setState(() => prefs['biometric'] = v);
+                            if (v && !(await DeviceServices.authenticate())) {
+                              return;
                             }
+                            setState(() => prefs['biometric'] = v);
                           } catch (e) {
                             setState(() => error = e.toString());
                           }
@@ -385,7 +391,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               padding: const EdgeInsets.only(bottom: 16),
                               child: Text(switch (title) {
                                 'Handbuch' => 'Über + eine Session erfassen. Unter Wartung Startkapital, Locations und Spiele verwalten. Transfers ändern nur den Saldo. Live Sessions bleiben nach Neustart erhalten.',
-                                'Tutorials' => '1. Location und Spiel erstellen. 3. Session mit Buy-in und Cash-out speichern. 4. Berichte öffnen.',
+                                'Tutorials' => '1. Location und Spiel erstellen. 2. Session mit Buy-in und Cash-out speichern. 3. Berichte öffnen.',
                                 'FAQ' => 'Keine Daten sichtbar? Filter und Währung prüfen. Gemischte Währungen werden nie automatisch umgerechnet.',
                                 'Datenschutz' => 'Einträge und Einstellungen bleiben lokal in der Android-App-Datenbank. Keine Analyse, keine Werbung, kein Server. Android-Gerätesicherung kann je nach Systemeinstellung gelten.',
                                 'Nutzungsbedingungen' => 'Entwicklungssoftware für persönliche Aufzeichnung. Original-App und dieser Tracker sind unabhängig.',

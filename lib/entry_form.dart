@@ -66,8 +66,11 @@ class _EntryFormState extends State<EntryForm> {
           {
             'id': newId(),
             'kind': kinds.first,
-            'bankroll': widget.bankrolls.first['id'],
-            'currency': widget.bankrolls.first['currency'],
+            // Bankrolls load asynchronously; a new entry starts unassigned and
+            // is seeded once the list arrives (see didUpdateWidget). Reading
+            // `.first` here would throw a StateError on the first frame.
+            'bankroll': firstBankroll?['id'],
+            'currency': firstBankroll?['currency'],
             'start': now.subtract(const Duration(hours: 1)).toIso8601String(),
             'end': now.toIso8601String(),
             'tableSize': 'Short-Handed',
@@ -138,6 +141,10 @@ class _EntryFormState extends State<EntryForm> {
     for (final k in amountFields) {
       initialMoney[k] = controls[k]!.text;
     }
+    // Same "untouched field keeps the stored value" rule as the money fields:
+    // an imported duration is rarely a whole minute and must survive an edit
+    // that leaves the field alone.
+    initialText['reportedMinutes'] = controls['reportedMinutes']!.text;
   }
 
   @override
@@ -152,6 +159,12 @@ class _EntryFormState extends State<EntryForm> {
           !games.any((g) => g['id'] == d['game'] && g['hidden'] != true)) {
         d.remove('game');
       }
+    }
+    // Seed the bankroll/currency of a new entry once the async list arrives.
+    // didUpdateWidget is always followed by a build, so no setState is needed.
+    if (d['bankroll'] == null) {
+      d['bankroll'] = firstBankroll?['id'];
+      d['currency'] = firstBankroll?['currency'];
     }
   }
 
@@ -171,6 +184,16 @@ class _EntryFormState extends State<EntryForm> {
   final backerList = <_BackerDraft>[];
   bool rebuyShare = true;
   int definitionEpoch = 0;
+
+  /// First bankroll, or null while the list is still loading. The form is
+  /// disabled until then so nothing dereferences an empty list.
+  Json? get firstBankroll =>
+      widget.bankrolls.isEmpty ? null : widget.bankrolls.first;
+
+  /// Text as first shown in the control, used to keep stored values for fields
+  /// the user did not touch (see the money fields and reported duration).
+  final initialText = <String, String>{};
+
   Widget labeled(String label, Widget child) => Padding(
     padding: const EdgeInsets.only(bottom: 16),
     child: Column(
@@ -691,6 +714,10 @@ class _EntryFormState extends State<EntryForm> {
 
   Future<void> save() async {
     if (saving) return;
+    if (!ready) {
+      setState(() => error = 'Bankroll wird noch geladen');
+      return;
+    }
     setState(() => error = null);
     try {
       final entry = Map<String, dynamic>.from(d);
@@ -716,16 +743,24 @@ class _EntryFormState extends State<EntryForm> {
       }
       entry['breakSeconds'] = (pause * 60).round();
       if (d.containsKey('reportedDurationSeconds')) {
-        final minutes = double.tryParse(
-          controls['reportedMinutes']!.text.replaceAll(',', '.'),
-        );
-        if (minutes == null ||
-            !minutes.isFinite ||
-            minutes < 0 ||
-            (minutes * 60) != (minutes * 60).roundToDouble()) {
-          throw const FormatException('Gültige erfasste Spieldauer angeben');
+        if (controls['reportedMinutes']!.text == initialText['reportedMinutes']) {
+          // Untouched: keep the stored seconds exactly instead of demanding a
+          // whole-minute re-entry (imported durations are rarely whole).
+          entry['reportedDurationSeconds'] = d['reportedDurationSeconds'];
+        } else {
+          final minutes = double.tryParse(
+            controls['reportedMinutes']!.text.replaceAll(',', '.'),
+          );
+          if (minutes == null ||
+              !minutes.isFinite ||
+              minutes < 0 ||
+              (minutes * 60) != (minutes * 60).roundToDouble()) {
+            throw const FormatException(
+              'Gültige Spieldauer in ganzen Minuten angeben',
+            );
+          }
+          entry['reportedDurationSeconds'] = (minutes * 60).round();
         }
-        entry['reportedDurationSeconds'] = (minutes * 60).round();
       }
       entry['note'] = controls['note']!.text;
       entry['multiDay'] = controls['multiDay']!.text;
@@ -891,6 +926,20 @@ class _EntryFormState extends State<EntryForm> {
     }
   }
 
+  /// At least one bankroll must be loaded before the form is usable; a new
+  /// entry cannot be attached to a missing bankroll.
+  bool get ready => widget.bankrolls.isNotEmpty;
+
+  Widget loadingState() => const Center(
+    child: Padding(
+      padding: EdgeInsets.all(24),
+      child: Text(
+        'Bankroll wird geladen …',
+        style: TextStyle(color: Colors.blueGrey),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final kind = d['kind'];
@@ -931,7 +980,7 @@ class _EntryFormState extends State<EntryForm> {
         floatingActionButton: widget.embedded
             ? null
             : FloatingActionButton.extended(
-                onPressed: saving ? null : save,
+                onPressed: saving || !ready ? null : save,
                 backgroundColor: cyan,
                 foregroundColor: Colors.white,
                 elevation: 0,
@@ -945,7 +994,9 @@ class _EntryFormState extends State<EntryForm> {
                       : 'Speichern',
                 ),
               ),
-        body: SingleChildScrollView(
+        body: !ready
+            ? loadingState()
+            : SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(10, 20, 10, 100),
           child: Card(
             child: Padding(
@@ -1204,7 +1255,7 @@ class _EntryFormState extends State<EntryForm> {
                       padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
                       child: OutlinedButton.icon(
                         key: const ValueKey('inline-start'),
-                        onPressed: saving ? null : save,
+                        onPressed: saving || !ready ? null : save,
                         style: OutlinedButton.styleFrom(
                           foregroundColor: cyan,
                           side: const BorderSide(color: cyan, width: 2),
