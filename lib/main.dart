@@ -15,6 +15,7 @@ import 'device_services.dart';
 import 'import_screen.dart';
 import 'source_record_view.dart';
 import 'game_label.dart';
+import 'players_ref.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -220,6 +221,7 @@ class LedgerHome extends StatefulWidget {
 class _LedgerHomeState extends State<LedgerHome> {
   List<Entry> all = [];
   List<Json> bankrolls = [], locations = [], games = [];
+  List<PlayerRef> players = [];
   Json? live;
   int page = 0;
   EntryFilter filter = EntryFilter();
@@ -235,6 +237,7 @@ class _LedgerHomeState extends State<LedgerHome> {
     'Diagramme',
     'Trend',
     'Staking',
+    'Spieler',
     'Wartung',
   ];
   LedgerRepository get repo => widget.repo;
@@ -263,6 +266,7 @@ class _LedgerHomeState extends State<LedgerHome> {
     bankrolls = await repo.definitions('bankroll');
     locations = await repo.definitions('location');
     games = await repo.definitions('game');
+    players = await loadPlayers(repo);
     live = await repo.state('live');
     if (!bankrolls.any((b) => b['currency'] == reportCurrency) &&
         bankrolls.isNotEmpty) {
@@ -385,6 +389,7 @@ class _LedgerHomeState extends State<LedgerHome> {
           live: startLive,
           onManageGames: gameManagement,
           prefs: widget.prefs,
+          players: players,
         ),
       ),
     );
@@ -459,7 +464,7 @@ class _LedgerHomeState extends State<LedgerHome> {
         .toList();
     return DefaultTabController(
       length: page == 1
-          ? 7
+          ? 8
           : page == 2
           ? 2
           : 1,
@@ -618,6 +623,7 @@ class _LedgerHomeState extends State<LedgerHome> {
                         diagrams(),
                         trend(),
                         staking(),
+                        playersPage(),
                         maintenance(),
                       ],
                     ),
@@ -1276,10 +1282,28 @@ class _LedgerHomeState extends State<LedgerHome> {
       return Column(
         children: [
           if (e.kind == 'Staking') ...[
-            line('Einsatz', Text(money(e.n('stakingBoughtCost')))),
-            line('Auszahlung', Text(money(e.n('stakingBoughtReturn')))),
-            if (e.n('stakingSettlement') != 0)
-              line('Abrechnung', value(e.n('stakingSettlement'))),
+            line('Spieler', Text(playerName(players, e.s('playerId')))),
+            line(
+              'Einsatz',
+              Text(
+                money(
+                  e.data.containsKey('cost')
+                      ? e.n('cost')
+                      : e.n('stakingBoughtCost'),
+                ),
+              ),
+            ),
+            line(
+              'Auszahlung',
+              Text(
+                money(
+                  e.data.containsKey('return')
+                      ? e.n('return')
+                      : e.n('stakingBoughtReturn'),
+                ),
+              ),
+            ),
+            if (e.data['open'] == true) line('Status', const Text('Offen')),
           ],
           line(isTransfer(e.kind) ? 'Betrag' : 'Ergebnis', value(result(e))),
         ],
@@ -1735,7 +1759,7 @@ class _LedgerHomeState extends State<LedgerHome> {
         ...rows.map(
           (e) => line(
             e.kind == 'Staking'
-                ? '${date(e.start)} · Staking'
+                ? '${date(e.start)} · ${playerName(players, e.s('playerId'))}${e.data['open'] == true ? ' · offen' : ''}'
                 : '${date(e.start)} · ${number(e.n('soldBp') / 100)} % verkauft',
             value(result(e)),
           ),
@@ -1745,6 +1769,20 @@ class _LedgerHomeState extends State<LedgerHome> {
           'Berechnung: (Cash-out + Bounty − Buy-in − Rebuys − Chipausgaben − Ausgaben) × eigener Anteil + vereinbarte Abrechnung + gekaufte Auszahlung − gekaufter Einsatz. „True Performance“ steuert die Auswertung.',
         ),
       ]),
+    ]);
+  }
+
+  Widget playersPage() {
+    final stats = playerDealStats(players, included);
+    return list([
+      card('Spieler', [PlayersStatsView(stats: stats, money: (n) => money(n))]),
+      const Padding(
+        padding: EdgeInsets.all(8),
+        child: Text(
+          'Gegeben/Erhalten stammen aus Einzel-Staking; „Backet mich" aus Turnieren, in denen eine Person anteilt. Das Spielerverzeichnis wird bei der Integration eingebunden.',
+          style: TextStyle(color: Colors.blueGrey, fontSize: 12),
+        ),
+      ),
     ]);
   }
 
@@ -2513,6 +2551,7 @@ class _LedgerHomeState extends State<LedgerHome> {
         locations: locations,
         games: games,
         prefs: widget.prefs,
+        players: players,
         live: true,
         embedded: true,
         onSaved: refresh,
@@ -2842,6 +2881,7 @@ class _LedgerHomeState extends State<LedgerHome> {
           finishing: true,
           onManageGames: gameManagement,
           prefs: widget.prefs,
+          players: players,
         ),
       ),
     );
