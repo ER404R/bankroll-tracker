@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#000000"/>
+      <stop offset="1" stop-color="#161616"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.10"/>
+      <stop offset="0.7" stop-color="#ffffff" stop-opacity="0.02"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="soft" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000000" flood-opacity="0.7"/>
+    </filter>
+    <g id="cardface">
+      <rect width="184" height="258" rx="17" fill="#ffffff" stroke="#c9c9c9" stroke-width="2"/>
+      <rect x="8" y="8" width="168" height="242" rx="12" fill="none" stroke="#ececec" stroke-width="1.5"/>
+    </g>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <ellipse cx="256" cy="256" rx="205" ry="205" fill="url(#glow)"/>
+
+  <!-- back card: 7 of clubs -->
+  <g transform="rotate(-6 256 470)" filter="url(#soft)">
+    <g transform="translate(142 112)">
+      <use href="#cardface"/>
+      <text x="19" y="54" font-family="DejaVu Sans, sans-serif" font-size="46" font-weight="700" fill="#000000">7</text>
+      <text x="24" y="96" font-family="Noto Sans Symbols, sans-serif" font-size="30" fill="#000000">&#9827;</text>
+      <text x="92" y="196" text-anchor="middle" font-family="Noto Sans Symbols, sans-serif" font-size="96" fill="#000000">&#9827;</text>
+    </g>
+  </g>
+
+  <!-- front card: 4 of clubs -->
+  <g transform="rotate(6 256 470)" filter="url(#soft)">
+    <g transform="translate(188 112)">
+      <use href="#cardface"/>
+      <text x="19" y="54" font-family="DejaVu Sans, sans-serif" font-size="46" font-weight="700" fill="#000000">4</text>
+      <text x="24" y="96" font-family="Noto Sans Symbols, sans-serif" font-size="30" fill="#000000">&#9827;</text>
+      <text x="92" y="196" text-anchor="middle" font-family="Noto Sans Symbols, sans-serif" font-size="96" fill="#000000">&#9827;</text>
+    </g>
+  </g>
+</svg>

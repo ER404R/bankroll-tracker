@@ -220,6 +220,7 @@ class LedgerHome extends StatefulWidget {
 class _LedgerHomeState extends State<LedgerHome> {
   List<Entry> all = [];
   List<Json> bankrolls = [], locations = [], games = [];
+  List<Player> players = [];
   Json? live;
   int page = 0;
   EntryFilter filter = EntryFilter();
@@ -245,6 +246,7 @@ class _LedgerHomeState extends State<LedgerHome> {
       'Home',
       'Bankroll',
       'Live Session',
+      'Players',
     ].indexOf(widget.prefs['startup'] ?? 'Home');
     refresh();
     timer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -263,6 +265,7 @@ class _LedgerHomeState extends State<LedgerHome> {
     bankrolls = await repo.definitions('bankroll');
     locations = await repo.definitions('location');
     games = await repo.definitions('game');
+    players = await repo.players();
     live = await repo.state('live');
     if (!bankrolls.any((b) => b['currency'] == reportCurrency) &&
         bankrolls.isNotEmpty) {
@@ -470,7 +473,9 @@ class _LedgerHomeState extends State<LedgerHome> {
                 ? 'Hallo!'
                 : page == 1
                 ? 'Bankroll'
-                : 'Live Session',
+                : page == 2
+                ? 'Live Session'
+                : 'Players',
           ),
           actions: [
             if (page == 1)
@@ -512,16 +517,21 @@ class _LedgerHomeState extends State<LedgerHome> {
               children: [
                 const ListTile(
                   title: Text(
-                    'FELT LEDGER',
+                    'Bankroll Tracker',
                     style: TextStyle(
-                      letterSpacing: 3,
+                      letterSpacing: 1,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  subtitle: Text('Dein Spiel. Deine Übersicht.'),
+                  subtitle: Text('Dein Bankroll-Tracker. Deine Übersicht.'),
                 ),
                 const Divider(),
-                ...['Home', 'Bankroll', 'Live Session'].asMap().entries.map(
+                ...[
+                  'Home',
+                  'Bankroll',
+                  'Live Session',
+                  'Players',
+                ].asMap().entries.map(
                   (e) => ListTile(
                     selected: page == e.key,
                     leading: Icon(
@@ -529,6 +539,7 @@ class _LedgerHomeState extends State<LedgerHome> {
                         Icons.home_outlined,
                         Icons.account_balance_wallet_outlined,
                         Icons.play_circle_outline,
+                        Icons.people_outline,
                       ][e.key],
                     ),
                     title: Text(e.value),
@@ -624,7 +635,8 @@ class _LedgerHomeState extends State<LedgerHome> {
                   ),
                 ],
               )
-            : TabBarView(
+            : page == 2
+            ? TabBarView(
                 children: [
                   liveScreen(),
                   list([
@@ -635,7 +647,8 @@ class _LedgerHomeState extends State<LedgerHome> {
                     ]),
                   ]),
                 ],
-              ),
+              )
+            : playersScreen(),
         floatingActionButton: Builder(
           builder: (tabContext) {
             final controller = DefaultTabController.of(tabContext);
@@ -644,6 +657,14 @@ class _LedgerHomeState extends State<LedgerHome> {
               builder: (context, child) {
                 if (page == 1 && controller.index == 4) {
                   return const SizedBox.shrink();
+                }
+                if (page == 3) {
+                  return widget.prefs['floatingButtons'] != false
+                      ? FloatingActionButton(
+                          onPressed: () => playerDialog(),
+                          child: const Icon(Icons.add),
+                        )
+                      : const SizedBox.shrink();
                 }
                 return widget.prefs['floatingButtons'] != false && page != 2
                     ? FloatingActionButton(
@@ -1811,6 +1832,153 @@ class _LedgerHomeState extends State<LedgerHome> {
       ),
     ]),
   ]);
+
+  // --- Players (B0): master data for the staking feature. ---
+  Widget playersScreen() {
+    final active = players.where((p) => !p.archived).toList();
+    final archived = players.where((p) => p.archived).toList();
+    return list([
+      if (players.isEmpty)
+        card('Spieler', [
+          const Text(
+            'Lege Spieler an, um Staking-Geschäfte und Beteiligungen zu verwalten.',
+          ),
+          TextButton.icon(
+            onPressed: () => playerDialog(),
+            icon: const Icon(Icons.add),
+            label: const Text('Spieler erstellen'),
+          ),
+        ])
+      else ...[
+        Card(
+          child: ListTile(
+            title: Text('Spieler (${active.length})'),
+            subtitle: Text(
+              archived.isEmpty
+                  ? 'Keine archivierten Spieler'
+                  : '${archived.length} archiviert',
+            ),
+          ),
+        ),
+        ...active.map(
+          (p) => Card(
+            child: ListTile(
+              title: Text(p.name),
+              onTap: () => playerDialog(existing: p),
+              trailing: IconButton(
+                tooltip: 'Archivieren',
+                icon: const Icon(Icons.archive_outlined),
+                onPressed: () => archivePlayer(p),
+              ),
+            ),
+          ),
+        ),
+        if (archived.isNotEmpty)
+          card('Archiv (${archived.length})', [
+            ...archived.map(
+              (p) => ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(p.name),
+                onTap: () => playerDialog(existing: p),
+                trailing: TextButton(
+                  onPressed: () =>
+                      guarded(() => repo.setPlayerArchived(p.id, false)),
+                  child: const Text('Aktivieren'),
+                ),
+              ),
+            ),
+          ]),
+      ],
+    ]);
+  }
+
+  Future<void> archivePlayer(Player p) async {
+    if (await confirm(
+      'Spieler archivieren?',
+      '„${p.name}“ wird archiviert und nicht mehr in der Auswahl angeboten. Historische Daten bleiben erhalten.',
+    )) {
+      await guarded(() => repo.setPlayerArchived(p.id, true));
+    }
+  }
+
+  Future<void> playerDialog({Player? existing}) async {
+    final n = TextEditingController(text: existing?.name ?? '');
+    String? error;
+    await showDialog<void>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, update) => AlertDialog(
+          title: Text(
+            existing == null ? 'Spieler erstellen' : 'Spieler bearbeiten',
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: n,
+                decoration: const InputDecoration(labelText: 'Name'),
+              ),
+              if (error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(error!, style: const TextStyle(color: negative)),
+                ),
+            ],
+          ),
+          actions: [
+            if (existing != null)
+              TextButton(
+                onPressed: () async {
+                  if (await confirm(
+                    existing.archived ? 'Wieder aktivieren?' : 'Archivieren?',
+                    existing.archived
+                        ? '„${existing.name}“ wird wieder für neue Auswahl angeboten.'
+                        : '„${existing.name}“ wird archiviert und nicht mehr in der Auswahl angeboten. Historische Daten bleiben erhalten.',
+                  )) {
+                    await guarded(
+                      () => repo.setPlayerArchived(
+                        existing.id,
+                        !existing.archived,
+                      ),
+                    );
+                    if (c.mounted) Navigator.pop(c);
+                  }
+                },
+                child: Text(
+                  existing.archived ? 'Aktivieren' : 'Archivieren',
+                  style: TextStyle(
+                    color: existing.archived ? accent : negative,
+                  ),
+                ),
+              ),
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('Abbrechen'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                try {
+                  if (existing == null) {
+                    await repo.createPlayer(n.text);
+                  } else {
+                    await repo.renamePlayer(existing.id, n.text);
+                  }
+                  if (c.mounted) Navigator.pop(c);
+                } catch (e) {
+                  update(() => error = e.toString());
+                }
+              },
+              child: const Text('Speichern'),
+            ),
+          ],
+        ),
+      ),
+    );
+    n.dispose();
+    await refresh();
+  }
+
   Future<void> gameManagement() async {
     await Navigator.push(
       context,
@@ -2475,12 +2643,12 @@ class _LedgerHomeState extends State<LedgerHome> {
                 leading: const Icon(Icons.delete_forever, color: negative),
                 title: const Text('Alle lokalen Daten zurücksetzen'),
                 subtitle: const Text(
-                  'Auch Bankrolls, Startkapital, Locations, Spiele und Einstellungen.',
+                  'Auch Bankrolls, Startkapital, Locations, Spiele, Spieler und Einstellungen.',
                 ),
                 onTap: () async {
                   if (await confirm(
                     'Gesamte lokale App zurücksetzen?',
-                    'Alle Einträge, Bankrolls mit Startkapital, Definitionen, Einstellungen und laufenden Sessions werden dauerhaft gelöscht. Es gibt keine Cloud-Kopie.',
+                    'Alle Einträge, Bankrolls mit Startkapital, Definitionen, Spieler, Einstellungen und laufenden Sessions werden dauerhaft gelöscht. Es gibt keine Cloud-Kopie.',
                   )) {
                     await DeviceServices.cancelReminder();
                     await guarded(repo.resetAll);

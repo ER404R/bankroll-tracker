@@ -6,13 +6,35 @@ import 'package:path/path.dart' as p;
 import 'domain.dart';
 import 'game_label.dart';
 
+/// Player master data for the staking feature (B0). Only {id, name, archived}
+/// for now; no staking fields or entry kinds yet.
+class Player {
+  final String id;
+  final String name;
+  final bool archived;
+  const Player({required this.id, required this.name, this.archived = false});
+  factory Player.fromRow(Map<String, Object?> row) => Player(
+    id: row['id'] as String,
+    name: row['name'] as String,
+    archived: (row['archived'] as int? ?? 0) != 0,
+  );
+  Map<String, Object?> toRow() => {
+    'id': id,
+    'name': name,
+    'archived': archived ? 1 : 0,
+  };
+
+  /// Dedup key: trim and lowercase.
+  static String normalized(String name) => name.trim().toLowerCase();
+}
+
 class LedgerRepository {
   final Database db;
   LedgerRepository(this.db);
   static Future<LedgerRepository> open({String? path}) async {
     final db = await openDatabase(
       path ?? p.join(await getDatabasesPath(), 'felt_ledger.db'),
-      version: 1,
+      version: 2,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
@@ -29,6 +51,7 @@ class LedgerRepository {
         await db.execute(
           'CREATE TABLE migration_archive(id TEXT PRIMARY KEY, payload BLOB NOT NULL, metadata TEXT NOT NULL)',
         );
+        await createPlayersTable(db);
         final id = newId();
         await db.insert('definitions', {
           'id': id,
@@ -42,9 +65,17 @@ class LedgerRepository {
           }),
         });
       },
+      onUpgrade: (db, old, v) async {
+        // Additive migration: create the players table without touching data.
+        await createPlayersTable(db);
+      },
     );
     return LedgerRepository(db);
   }
+
+  static Future<void> createPlayersTable(Database db) => db.execute(
+    'CREATE TABLE IF NOT EXISTS players(id TEXT PRIMARY KEY, name TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0)',
+  );
 
   Future<List<Json>> definitions(String category) async {
     final result =
@@ -241,6 +272,93 @@ class LedgerRepository {
     });
   }
 
+  // --- Players (B0): master data for staking. No entry kinds yet. ---
+
+  /// All players, optionally active only, ordered by normalized name.
+  Future<List<Player>> players({bool activeOnly = false}) async {
+    final result = (await db.query('players')).map(Player.fromRow).toList();
+    if (activeOnly) result.removeWhere((p) => p.archived);
+    result.sort(
+      (a, b) => Player.normalized(a.name).compareTo(Player.normalized(b.name)),
+    );
+    return result;
+  }
+
+  Future<Player> createPlayer(String name) async {
+    final trimmed = _requireName(name);
+    _rejectDuplicate(await players(), trimmed);
+    final p = Player(id: newId(), name: trimmed);
+    await db.insert('players', p.toRow());
+    return p;
+  }
+
+  Future<Player> renamePlayer(String id, String name) async {
+    final all = await players();
+    final existing = all.where((p) => p.id == id).firstOrNull;
+    if (existing == null) throw const FormatException('Spieler nicht gefunden');
+    final trimmed = _requireName(name);
+    _rejectDuplicate(all, trimmed, except: id);
+    await db.update(
+      'players',
+      {'name': trimmed},
+      where: 'id=?',
+      whereArgs: [id],
+    );
+    return Player(id: id, name: trimmed, archived: existing.archived);
+  }
+
+  /// Archive or reactivate; stored records and IDs are never deleted.
+  Future<void> setPlayerArchived(String id, bool archived) async {
+    final all = await players();
+    if (!all.any((p) => p.id == id)) {
+      throw const FormatException('Spieler nicht gefunden');
+    }
+    await db.update(
+      'players',
+      {'archived': archived ? 1 : 0},
+      where: 'id=?',
+      whereArgs: [id],
+    );
+  }
+
+  /// Transactional bulk upsert. Every name is validated before any write, so
+  /// a duplicate rejects the whole batch without partial changes.
+  Future<void> bulkSavePlayers(List<Player> players) async {
+    final existing = await this.players();
+    final seen = <String>{};
+    for (final p in players) {
+      final key = Player.normalized(p.name);
+      if (key.isEmpty) throw const FormatException('Name fehlt');
+      if (!seen.add(key)) {
+        throw FormatException('Doppelter Name „${p.name}" in der Liste');
+      }
+      _rejectDuplicate(existing, p.name, except: p.id);
+    }
+    await db.transaction((t) async {
+      for (final p in players) {
+        await t.insert('players', {
+          ...p.toRow(),
+          'name': p.name.trim(),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
+
+  String _requireName(String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) throw const FormatException('Name fehlt');
+    return trimmed;
+  }
+
+  void _rejectDuplicate(List<Player> all, String name, {String? except}) {
+    final key = Player.normalized(name);
+    for (final p in all) {
+      if (p.id != except && Player.normalized(p.name) == key) {
+        throw FormatException('Spieler „${p.name}" existiert bereits');
+      }
+    }
+  }
+
   Future<void> replaceDefinition(
     String category,
     Json d, {
@@ -410,6 +528,7 @@ class LedgerRepository {
       await t.delete('state');
       await t.delete('migration_archive');
       await t.delete('definitions');
+      await t.delete('players');
       final id = newId();
       await t.insert('definitions', {
         'id': id,
