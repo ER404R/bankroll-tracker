@@ -15,6 +15,8 @@ import 'device_services.dart';
 import 'import_screen.dart';
 import 'source_record_view.dart';
 import 'game_label.dart';
+import 'players_ref.dart';
+import 'staking.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -220,7 +222,7 @@ class LedgerHome extends StatefulWidget {
 class _LedgerHomeState extends State<LedgerHome> {
   List<Entry> all = [];
   List<Json> bankrolls = [], locations = [], games = [];
-  List<Player> players = [];
+  List<PlayerRef> players = [];
   Json? live;
   int page = 0;
   EntryFilter filter = EntryFilter();
@@ -265,7 +267,7 @@ class _LedgerHomeState extends State<LedgerHome> {
     bankrolls = await repo.definitions('bankroll');
     locations = await repo.definitions('location');
     games = await repo.definitions('game');
-    players = await repo.players();
+    players = await loadPlayers(repo);
     live = await repo.state('live');
     if (!bankrolls.any((b) => b['currency'] == reportCurrency) &&
         bankrolls.isNotEmpty) {
@@ -388,6 +390,7 @@ class _LedgerHomeState extends State<LedgerHome> {
           live: startLive,
           onManageGames: gameManagement,
           prefs: widget.prefs,
+          players: players,
         ),
       ),
     );
@@ -461,11 +464,7 @@ class _LedgerHomeState extends State<LedgerHome> {
         .toSet()
         .toList();
     return DefaultTabController(
-      length: page == 1
-          ? 7
-          : page == 2
-          ? 2
-          : 1,
+      length: page == 1 ? tabs.length : page == 2 ? 2 : 1,
       child: Scaffold(
         appBar: AppBar(
           title: Text(
@@ -1297,10 +1296,11 @@ class _LedgerHomeState extends State<LedgerHome> {
       return Column(
         children: [
           if (e.kind == 'Staking') ...[
+            line('Spieler', Text(playerName(players, stakingPlayerId(e)))),
             line('Einsatz', Text(money(e.n('stakingBoughtCost')))),
             line('Auszahlung', Text(money(e.n('stakingBoughtReturn')))),
-            if (e.n('stakingSettlement') != 0)
-              line('Abrechnung', value(e.n('stakingSettlement'))),
+            line('Netto', Text(money(stakingNet(e)))),
+            if (isStakingOpen(e)) line('Status', const Text('Offen')),
           ],
           line(isTransfer(e.kind) ? 'Betrag' : 'Ergebnis', value(result(e))),
         ],
@@ -1744,7 +1744,8 @@ class _LedgerHomeState extends State<LedgerHome> {
               e.n('soldBp') > 0 ||
               e.n('stakingSettlement') != 0 ||
               e.n('stakingBoughtCost') > 0 ||
-              e.n('stakingBoughtReturn') > 0,
+              e.n('stakingBoughtReturn') > 0 ||
+              (e.data['stakingBackers'] as List? ?? const []).isNotEmpty,
         )
         .toList();
     return list([
@@ -1753,14 +1754,22 @@ class _LedgerHomeState extends State<LedgerHome> {
           const Text(
             'Noch keine Staking-Einträge. Staking kann separat oder als Anteil einer eigenen Session erfasst werden.',
           ),
-        ...rows.map(
-          (e) => line(
-            e.kind == 'Staking'
-                ? '${date(e.start)} · Staking'
-                : '${date(e.start)} · ${number(e.n('soldBp') / 100)} % verkauft',
+        ...rows.map((e) {
+          if (e.kind == 'Staking') {
+            final id = stakingPlayerId(e);
+            // Legacy rows without a player reference still get a sensible
+            // label instead of an empty "· —" line.
+            final label = id.isEmpty ? 'Staking-Geschäft' : playerName(players, id);
+            return line(
+              '${date(e.start)} · $label${isStakingOpen(e) ? ' · offen' : ''}',
+              value(result(e)),
+            );
+          }
+          return line(
+            '${date(e.start)} · ${number(effectiveSoldBp(e) / 100)} % verkauft',
             value(result(e)),
-          ),
-        ),
+          );
+        }),
         const SizedBox(height: 12),
         const Text(
           'Berechnung: (Cash-out + Bounty − Buy-in − Rebuys − Chipausgaben − Ausgaben) × eigener Anteil + vereinbarte Abrechnung + gekaufte Auszahlung − gekaufter Einsatz. „True Performance“ steuert die Auswertung.',
@@ -1889,10 +1898,24 @@ class _LedgerHomeState extends State<LedgerHome> {
             ),
           ]),
       ],
+      card('Staking-Statistik', [
+        PlayersStatsView(stats: playerDealStats(
+          players,
+          all,
+          truePerformance: widget.prefs['truePerformance'] != false,
+        ), money: (n) => money(n)),
+      ]),
+      const Padding(
+        padding: EdgeInsets.all(8),
+        child: Text(
+          'Gegeben/Erhalten stammen aus Einzel-Staking; „Backet mich" aus Turnieren, in denen eine Person anteilt. Offene Deals zählen erst nach Abschluss zu den Wertungen.',
+          style: TextStyle(color: Colors.blueGrey, fontSize: 12),
+        ),
+      ),
     ]);
   }
 
-  Future<void> archivePlayer(Player p) async {
+  Future<void> archivePlayer(PlayerRef p) async {
     if (await confirm(
       'Spieler archivieren?',
       '„${p.name}“ wird archiviert und nicht mehr in der Auswahl angeboten. Historische Daten bleiben erhalten.',
@@ -1901,7 +1924,7 @@ class _LedgerHomeState extends State<LedgerHome> {
     }
   }
 
-  Future<void> playerDialog({Player? existing}) async {
+  Future<void> playerDialog({PlayerRef? existing}) async {
     final n = TextEditingController(text: existing?.name ?? '');
     String? error;
     await showDialog<void>(
@@ -2681,6 +2704,7 @@ class _LedgerHomeState extends State<LedgerHome> {
         locations: locations,
         games: games,
         prefs: widget.prefs,
+        players: players,
         live: true,
         embedded: true,
         onSaved: refresh,
@@ -3010,6 +3034,7 @@ class _LedgerHomeState extends State<LedgerHome> {
           finishing: true,
           onManageGames: gameManagement,
           prefs: widget.prefs,
+          players: players,
         ),
       ),
     );

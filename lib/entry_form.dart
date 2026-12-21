@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'domain.dart';
 import 'repository.dart';
 import 'game_label.dart';
+import 'players_ref.dart';
 
 class EntryForm extends StatefulWidget {
   final LedgerRepository repo;
@@ -14,6 +15,7 @@ class EntryForm extends StatefulWidget {
   final Future<void> Function()? onSaved;
   final Future<void> Function()? onManageGames;
   final Json prefs;
+  final List<PlayerRef> players;
   const EntryForm({
     super.key,
     required this.repo,
@@ -27,6 +29,7 @@ class EntryForm extends StatefulWidget {
     this.onSaved,
     this.onManageGames,
     required this.prefs,
+    this.players = const [],
   });
   @override
   State<EntryForm> createState() => _EntryFormState();
@@ -48,9 +51,12 @@ class _EntryFormState extends State<EntryForm> {
     'bounty',
     'stakingSettlement',
     'transfer',
-    'stakingBoughtCost',
-    'stakingBoughtReturn',
   ];
+  // Money-formatted inputs. The staking-others cost/return fields persist
+  // under the calc keys (stakingBoughtCost/stakingBoughtReturn) at save
+  // time, not through the generic loop — no cost/return pollution on other
+  // entry kinds.
+  List<String> get amountFields => [...moneyFields, 'cost', 'return'];
   @override
   void initState() {
     super.initState();
@@ -71,8 +77,35 @@ class _EntryFormState extends State<EntryForm> {
     );
     locations = List.from(widget.locations);
     games = List.from(widget.games);
+    // Staking-others: the calc keys (stakingPlayerId / stakingBought* /
+    // stakingOpen) are authoritative; the generic keys are legacy fallback
+    // only, so editing keeps the stored numbers and precision.
+    if (d['kind'] == 'Staking') {
+      d['playerId'] = d['stakingPlayerId'] ?? d['playerId'];
+      d['cost'] = d['stakingBoughtCost'] ?? d['cost'];
+      d['return'] = d['stakingBoughtReturn'] ?? d['return'];
+      d['open'] = d['stakingOpen'] ?? d['open'];
+    }
+    // Being-staked: reconstruct backer rows from a stored share breakdown.
+    final buyInForBackers = (d['buyIn'] as num?)?.toInt() ?? 0;
+    for (final b in (d['stakingBackers'] as List? ?? const [])) {
+      if (b is! Map) continue;
+      final shareBp = (b['shareBp'] as num?)?.toInt() ?? 0;
+      final amt =
+          (b['amount'] as num?)?.toInt() ??
+          (buyInForBackers > 0 ? buyInForBackers * shareBp ~/ 10000 : 0);
+      backerList.add(
+        _BackerDraft(
+          playerId: b['playerId']?.toString(),
+          amount: TextEditingController(
+            text: widget.entry == null ? '' : moneyInput(amt),
+          ),
+        ),
+      );
+    }
+    rebuyShare = d['stakingRebuyShare'] != false;
     for (final k in [
-      ...moneyFields,
+      ...amountFields,
       'rebuys',
       'breakMinutes',
       'reportedMinutes',
@@ -83,7 +116,7 @@ class _EntryFormState extends State<EntryForm> {
       'note',
     ]) {
       controls[k] = TextEditingController(
-        text: moneyFields.contains(k)
+        text: amountFields.contains(k)
             ? widget.entry == null
                   ? ''
                   : moneyInput((d[k] as int?) ?? 0)
@@ -102,7 +135,7 @@ class _EntryFormState extends State<EntryForm> {
             : d[k]?.toString() ?? '',
       );
     }
-    for (final k in moneyFields) {
+    for (final k in amountFields) {
       initialMoney[k] = controls[k]!.text;
     }
   }
@@ -127,11 +160,16 @@ class _EntryFormState extends State<EntryForm> {
     for (final c in controls.values) {
       c.dispose();
     }
+    for (final b in backerList) {
+      b.amount.dispose();
+    }
     super.dispose();
   }
 
   static const cyan = Color(0xff49afd0);
   bool stakingExpanded = false;
+  final backerList = <_BackerDraft>[];
+  bool rebuyShare = true;
   int definitionEpoch = 0;
   Widget labeled(String label, Widget child) => Padding(
     padding: const EdgeInsets.only(bottom: 16),
@@ -149,7 +187,12 @@ class _EntryFormState extends State<EntryForm> {
       ],
     ),
   );
-  Widget field(String key, String label, {bool text = false}) => labeled(
+  Widget field(
+    String key,
+    String label, {
+    bool text = false,
+    ValueChanged<String>? onChanged,
+  }) => labeled(
     label,
     TextFormField(
       key: ValueKey(key),
@@ -159,12 +202,13 @@ class _EntryFormState extends State<EntryForm> {
           ? TextInputType.multiline
           : const TextInputType.numberWithOptions(decimal: true, signed: true),
       maxLines: text ? 3 : 1,
+      onChanged: onChanged,
       autocorrect: widget.prefs['disableAutocorrect'] != true,
       selectAllOnFocus: widget.prefs['selectInput'] == true,
       decoration: InputDecoration(
         hintText: text
             ? null
-            : moneyFields.contains(key)
+            : amountFields.contains(key)
             ? '0,00'
             : '0',
       ),
@@ -198,6 +242,170 @@ class _EntryFormState extends State<EntryForm> {
       }),
     ),
   );
+  int tryAmount(String text) {
+    try {
+      return amount(text);
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  int buyInValue() => tryAmount(controls['buyIn']?.text ?? '');
+
+  /// Share in basis points derived from a backer amount over the buy-in.
+  /// Returns 0 when the buy-in is absent/zero so nothing divides by zero.
+  int shareBpFor(int amt) {
+    final buyIn = buyInValue();
+    return buyIn > 0 ? (amt * 10000 + buyIn ~/ 2) ~/ buyIn : 0;
+  }
+
+  Widget playerDropdown(
+    String? value,
+    ValueChanged<String?> onChanged, {
+    Key? key,
+  }) {
+    // Archived players are no longer offered for selection ("nicht mehr in
+    // der Auswahl angeboten"); an already-selected archived player stays
+    // visible so editing an old entry still shows who it referenced.
+    final selectable = widget.players.where((p) => !p.archived).toList();
+    final selectedArchived = value == null
+        ? null
+        : widget.players
+              .where((p) => p.id == value && p.archived)
+              .firstOrNull;
+    final items = [...selectable, ?selectedArchived];
+    return DropdownButtonFormField<String>(
+      key: key,
+      initialValue: items.any((p) => p.id == value) ? value : null,
+      isExpanded: true,
+      style: TextStyle(
+        fontSize: 14,
+        color: Theme.of(context).colorScheme.onSurface,
+      ),
+      icon: const Icon(Icons.keyboard_arrow_down, color: Color(0xff395563)),
+      hint: const Text('Spieler wählen'),
+      items: items
+          .map(
+            (p) => DropdownMenuItem<String>(
+              value: p.id,
+              child: Text(p.name, overflow: TextOverflow.ellipsis),
+            ),
+          )
+          .toList(),
+      onChanged: onChanged,
+    );
+  }
+
+  Widget backerRow(_BackerDraft b, int index) {
+    final shareBp = shareBpFor(tryAmount(b.amount.text));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: playerDropdown(
+              b.playerId,
+              (v) => setState(() => b.playerId = v),
+              key: ValueKey('backer-player-$index'),
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 96,
+            child: TextField(
+              key: ValueKey('backer-amount-$index'),
+              controller: b.amount,
+              style: const TextStyle(fontSize: 14),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(hintText: '0,00'),
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 52,
+            child: Text(
+              '${(shareBp / 100).toStringAsFixed(1)} %',
+              textAlign: TextAlign.right,
+              style: const TextStyle(fontSize: 13),
+            ),
+          ),
+          IconButton(
+            key: ValueKey('backer-remove-$index'),
+            tooltip: 'Backer entfernen',
+            icon: const Icon(Icons.close, size: 18),
+            color: const Color(0xff395563),
+            onPressed: () => setState(() {
+              b.amount.dispose();
+              backerList.removeAt(index);
+            }),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Being-staked panel: per-backer player+amount rows (share derived from the
+  /// buy-in), a rebuy-share flag and the combined-share readout.
+  Widget beingStaked({bool settlement = false}) {
+    final total = backerList.fold<int>(
+      0,
+      (n, b) => n + shareBpFor(tryAmount(b.amount.text)),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.players.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Lege zuerst Spieler im Players-Tab an; die Backer-Auswahl erscheint dann hier.',
+              style: TextStyle(color: Colors.blueGrey, fontSize: 12),
+            ),
+          ),
+        for (var i = 0; i < backerList.length; i++) backerRow(backerList[i], i),
+        TextButton.icon(
+          key: const ValueKey('backer-add'),
+          onPressed: () => setState(
+            () => backerList.add(
+              _BackerDraft(playerId: null, amount: TextEditingController()),
+            ),
+          ),
+          icon: const Icon(Icons.person_add_alt, size: 18),
+          label: const Text('Backer hinzufügen'),
+        ),
+        // Without a positive buy-in no share can be derived — hide the
+        // readout instead of showing a misleading "0,0 %". The save-time
+        // guard still refuses backers without a buy-in.
+        if (backerList.isNotEmpty && buyInValue() > 0)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Verkaufter Anteil: ${(total / 100).toStringAsFixed(1)} %',
+              style: TextStyle(
+                fontSize: 13,
+                color: total > 10000 ? const Color(0xfff15d6b) : cyan,
+              ),
+            ),
+          ),
+        SwitchListTile(
+          key: const ValueKey('rebuy-share'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Rebuys/Anteile teilbar'),
+          subtitle: const Text(
+            'Rebuys folgen demselben Anteil. Aus: ein Rebuy ist komplett eigenes Geld.',
+          ),
+          value: rebuyShare,
+          onChanged: (v) => setState(() => rebuyShare = v),
+        ),
+        if (settlement) field('stakingSettlement', 'Abrechnung (±)'),
+      ],
+    );
+  }
+
   Widget pair(Widget a, Widget b) => LayoutBuilder(
     builder: (c, bounds) => bounds.maxWidth < 240
         ? Column(children: [a, b])
@@ -519,11 +727,78 @@ class _EntryFormState extends State<EntryForm> {
         }
         entry['reportedDurationSeconds'] = (minutes * 60).round();
       }
-      entry['soldBp'] = shareBasisPoints(controls['soldPercent']!.text);
       entry['note'] = controls['note']!.text;
       entry['multiDay'] = controls['multiDay']!.text;
       final kind = entry['kind'];
       final isSession = kinds.take(4).contains(kind);
+      // Being-staked (tournament): derive soldBp from per-backer shares.
+      final tournament = isTournament(kind);
+      final buyInVal = (entry['buyIn'] as num?)?.toInt() ?? 0;
+      if (tournament && backerList.isNotEmpty) {
+        for (final b in backerList) {
+          if (b.playerId == null) {
+            throw const FormatException(
+              'Bitte einen Spieler für jeden Staking-Partner wählen',
+            );
+          }
+        }
+        if (buyInVal <= 0) {
+          throw const FormatException(
+            'Buy-in erforderlich, um Staking-Anteile zu berechnen',
+          );
+        }
+        var total = 0;
+        final rows = <Json>[];
+        for (final b in backerList) {
+          final amt = amount(b.amount.text);
+          if (amt < 0) {
+            throw const FormatException(
+              'Staking-Betrag darf nicht negativ sein',
+            );
+          }
+          final bp = (amt * 10000 + buyInVal ~/ 2) ~/ buyInVal;
+          total += bp;
+          rows.add({'playerId': b.playerId, 'shareBp': bp, 'amount': amt});
+        }
+        if (total > 10000) {
+          throw const FormatException(
+            'Die Summe der Staking-Anteile darf 100 % des Buy-ins nicht überschreiten',
+          );
+        }
+        entry['stakingBackers'] = rows;
+        entry['soldBp'] = total;
+        entry['stakingRebuyShare'] = rebuyShare;
+      } else {
+        entry.remove('stakingBackers');
+        entry['soldBp'] = widget.entry?.n('soldBp') ?? 0;
+        if (tournament) entry['stakingRebuyShare'] = rebuyShare;
+      }
+      if (kind == 'Staking') {
+        if (widget.players.isNotEmpty &&
+            (d['playerId'] as String? ?? '').isEmpty) {
+          throw const FormatException('Bitte einen Spieler wählen');
+        }
+        // Calc keys per docs/STAKING_CONTRACT.md §1. An untouched cost/return
+        // control keeps the stored value: the 2-decimal seed text would
+        // otherwise round away historical 4-decimal precision.
+        entry['stakingPlayerId'] = d['playerId'];
+        entry['stakingBoughtCost'] =
+            widget.entry != null && controls['cost']!.text == initialMoney['cost']
+            ? (d['cost'] ?? 0)
+            : amount(controls['cost']!.text);
+        entry['stakingBoughtReturn'] =
+            widget.entry != null &&
+                controls['return']!.text == initialMoney['return']
+            ? (d['return'] ?? 0)
+            : amount(controls['return']!.text);
+        entry['stakingOpen'] = d['open'] == true;
+      }
+      // Stale seed keys never leak into a saved payload of any kind (e.g.
+      // after switching the Art away from Staking).
+      entry.remove('playerId');
+      entry.remove('cost');
+      entry.remove('return');
+      entry.remove('open');
       if ((kind == 'Einzahlung' || kind == 'Auszahlung') &&
           entry['transfer'] <= 0) {
         throw const FormatException('Bitte einen positiven Betrag eingeben');
@@ -751,6 +1026,11 @@ class _EntryFormState extends State<EntryForm> {
                         field('buyIn', 'Buy-in'),
                         field('cashOut', 'Cash-out'),
                       ),
+                    if (widget.live && tournament)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: beingStaked(),
+                      ),
                     if (!widget.live) ...[
                       pair(
                         field('rebuys', 'Anzahl an Rebuys'),
@@ -782,80 +1062,119 @@ class _EntryFormState extends State<EntryForm> {
                             'Mehrtages-Verknüpfung / Event-ID',
                             text: true,
                           ),
-                      ],
-                      labeled(
-                        'Staking',
-                        OutlinedButton(
-                          style: OutlinedButton.styleFrom(
-                            alignment: Alignment.centerLeft,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 11,
+                        // Being-staked is tournament-only per the staking
+                        // contract, matching the live-path gate above.
+                        labeled(
+                          'Staking',
+                          OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              alignment: Alignment.centerLeft,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 11,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              side: const BorderSide(color: Color(0xff395563)),
+                              foregroundColor: Theme.of(context)
+                                  .colorScheme
+                                  .onSurface,
                             ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(5),
+                            onPressed: () => setState(
+                              () => stakingExpanded = !stakingExpanded,
                             ),
-                            side: const BorderSide(color: Color(0xff395563)),
-                            foregroundColor: Theme.of(context)
-                                .colorScheme
-                                .onSurface,
-                          ),
-                          onPressed: () => setState(
-                            () => stakingExpanded = !stakingExpanded,
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  stakingExpanded
-                                      ? 'Anteile und Abrechnung'
-                                      : [
-                                          'soldBp',
-                                          'stakingSettlement',
-                                          'stakingBoughtCost',
-                                          'stakingBoughtReturn',
-                                        ].any((k) => (d[k] as num? ?? 0) != 0)
-                                      ? 'Anteile / Abrechnung vorhanden'
-                                      : 'Keine Anteile gekauft oder verkauft',
-                                  style: const TextStyle(fontSize: 14),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    stakingExpanded
+                                        ? 'Anteile und Abrechnung'
+                                        : ((d['stakingBackers'] is List &&
+                                                  (d['stakingBackers'] as List)
+                                                      .isNotEmpty) ||
+                                              ['soldBp', 'stakingSettlement'].any(
+                                                (k) => (d[k] as num? ?? 0) != 0,
+                                              ))
+                                        ? 'Staking-Anteile / Abrechnung vorhanden'
+                                        : 'Niemand hat mich gebacket',
+                                    style: const TextStyle(fontSize: 14),
+                                  ),
                                 ),
-                              ),
-                              Icon(
-                                stakingExpanded
-                                    ? Icons.keyboard_arrow_up
-                                    : Icons.keyboard_arrow_down,
-                                color: const Color(0xff395563),
-                              ),
-                            ],
+                                Icon(
+                                  stakingExpanded
+                                      ? Icons.keyboard_arrow_up
+                                      : Icons.keyboard_arrow_down,
+                                  color: const Color(0xff395563),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                      if (stakingExpanded) ...[
-                        pair(
-                          field('soldPercent', 'Verkaufte Anteile (%)'),
-                          field('stakingSettlement', 'Abrechnung (±)'),
-                        ),
-                        pair(
-                          field(
-                            'stakingBoughtCost',
-                            'Gekaufte Anteile: Einsatz',
-                          ),
-                          field(
-                            'stakingBoughtReturn',
-                            'Gekaufte Anteile: Auszahlung',
-                          ),
-                        ),
+                        if (stakingExpanded) beingStaked(settlement: true),
                       ],
                     ],
                   ],
                   if (kind == kinds[4]) field('cashOut', 'Betrag (Bestand)'),
                   if (kind == kinds[5]) field('expenses', 'Kosten Betrag'),
                   if (kind == 'Staking') ...[
-                    field('stakingBoughtCost', 'Staking Einsatz'),
-                    field('stakingBoughtReturn', 'Staking Auszahlung'),
-                    field('stakingSettlement', 'Zusätzliche Abrechnung (±)'),
+                    labeled(
+                      'Spieler',
+                      playerDropdown(
+                        d['playerId'] as String?,
+                        (v) => setState(() => d['playerId'] = v),
+                        key: const ValueKey('staking-player'),
+                      ),
+                    ),
+                    pair(
+                      field(
+                        'cost',
+                        'Einsatz (ich gebe)',
+                        onChanged: (_) => setState(() {}),
+                      ),
+                      field(
+                        'return',
+                        'Auszahlung (ich erhalte)',
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                    SwitchListTile(
+                      key: const ValueKey('staking-open'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Offen / Ergebnis offen'),
+                      subtitle: const Text(
+                        'Das Ergebnis steht noch aus; der Einsatz kann vorläufig fehlen.',
+                      ),
+                      value: d['open'] == true,
+                      onChanged: (v) => setState(() => d['open'] = v),
+                    ),
+                    Builder(
+                      builder: (c) {
+                        final net =
+                            tryAmount(controls['return']!.text) -
+                            tryAmount(controls['cost']!.text) +
+                            // Net = return − cost (+ settlement if present),
+                            // matching stakingNet() in staking.dart.
+                            ((d['stakingSettlement'] as num?)?.toInt() ?? 0);
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(
+                            'Netto = Auszahlung − Einsatz: ${moneyInput(net)}',
+                            key: const ValueKey('staking-net'),
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: net < 0
+                                  ? const Color(0xfff15d6b)
+                                  : net > 0
+                                  ? const Color(0xff21da16)
+                                  : cyan,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                     const Text(
-                      'Staking-Ergebnis = Auszahlung − Einsatz + Abrechnung. Ändert den Saldo, zählt aber nicht als selbst gespielte Session.',
+                      'Ändert nur den Saldo; zählt nicht als selbst gespielte Session (keine Stunden/ROI).',
                     ),
                     const SizedBox(height: 16),
                   ],
@@ -904,4 +1223,12 @@ class _EntryFormState extends State<EntryForm> {
       ),
     );
   }
+}
+
+/// One editable backer row in the being-staked panel. The amount is a raw
+/// money string; the share in basis points is derived from the buy-in at save.
+class _BackerDraft {
+  String? playerId;
+  final TextEditingController amount;
+  _BackerDraft({required this.playerId, required this.amount});
 }

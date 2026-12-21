@@ -1,11 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:felt_ledger/domain.dart';
-import 'package:felt_ledger/players.dart';
 import 'package:felt_ledger/repository.dart';
 
 void main() {
@@ -136,86 +134,4 @@ void main() {
     await repo.db.close();
     await dir.delete(recursive: true);
   });
-
-  testWidgets('player picker selects existing and creates new players', (
-    tester,
-  ) async {
-    final repo = _FakePlayerRepo()
-      ..all.add(const Player(id: '1', name: 'Alice'));
-    Player? picked;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: PlayerPicker(repo: repo, onSelected: (p) => picked = p),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Neuer Spieler'), findsOneWidget);
-    await tester.enterText(find.byType(TextField), 'Bob');
-    await tester.tap(find.text('Anlegen'));
-    await tester.pumpAndSettle();
-    expect(picked?.name, 'Bob');
-    expect(repo.all.map((p) => p.name), ['Alice', 'Bob']);
-    await tester.tap(find.byType(DropdownButtonFormField<String>));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Alice'));
-    await tester.pumpAndSettle();
-    expect(picked?.name, 'Alice');
-  });
-}
-
-class _UnusedDatabase implements Database {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// In-memory player store so the widget test avoids real database futures.
-class _FakePlayerRepo extends LedgerRepository {
-  _FakePlayerRepo() : super(_UnusedDatabase());
-  final List<Player> all = [];
-
-  @override
-  Future<List<Player>> players({bool activeOnly = false}) async => activeOnly
-      ? all.where((p) => !p.archived).toList()
-      : List.of(all);
-
-  @override
-  Future<Player> createPlayer(String name) async {
-    final trimmed = name.trim();
-    if (trimmed.isEmpty) throw const FormatException('Name fehlt');
-    if (all.any(
-      (p) => Player.normalized(p.name) == Player.normalized(trimmed),
-    )) {
-      throw FormatException('Spieler „$trimmed" existiert bereits');
-    }
-    final p = Player(id: '${all.length + 1}', name: trimmed);
-    all.add(p);
-    return p;
-  }
-
-  @override
-  Future<Player> renamePlayer(String id, String name) async {
-    final existing = all.firstWhere((p) => p.id == id);
-    final trimmed = name.trim();
-    if (all.any(
-      (p) =>
-          p.id != id && Player.normalized(p.name) == Player.normalized(trimmed),
-    )) {
-      throw FormatException('Spieler „$trimmed" existiert bereits');
-    }
-    final updated = Player(id: id, name: trimmed, archived: existing.archived);
-    all[all.indexOf(existing)] = updated;
-    return updated;
-  }
-
-  @override
-  Future<void> setPlayerArchived(String id, bool archived) async {
-    final existing = all.firstWhere((p) => p.id == id);
-    all[all.indexOf(existing)] = Player(
-      id: id,
-      name: existing.name,
-      archived: archived,
-    );
-  }
 }

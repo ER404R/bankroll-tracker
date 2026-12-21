@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import 'domain.dart';
+import 'staking.dart';
 
 String eventName(String kind) => switch (kind) {
   'rebuy' => 'Rebuy',
@@ -25,6 +26,9 @@ List<StackPoint> stackPoints(
 }) {
   final points = [StackPoint(entry.start, entry.n('buyIn'), 0)];
   var invested = entry.n('buyIn');
+  var rebuySpent = 0;
+  final soldBp = effectiveSoldBp(entry);
+  final rebuyShare = stakingRebuyShare(entry);
   final indexed = entry.events.asMap().entries.toList()
     ..sort((a, b) {
       final c = a.value['at'].compareTo(b.value['at']) as int;
@@ -33,16 +37,24 @@ List<StackPoint> stackPoints(
   final events = indexed.map((e) => e.value);
   for (final event in events) {
     if (event['kind'] == 'rebuy' || event['kind'] == 'addon') {
-      invested += (event['value'] as num).toInt();
+      final value = (event['value'] as num).toInt();
+      invested += value;
+      rebuySpent += value;
     }
     if (event['kind'] == 'stack') {
       final stack = (event['value'] as num).toInt();
       final raw = stack - invested;
+      // Same share correction as profit()/stakedProfit(): with an unshared
+      // rebuy the backer share also comes off the rebuy spent so far, so the
+      // intermediate points stay consistent with the final profit() point.
+      final staked =
+          raw * (10000 - soldBp) ~/ 10000 -
+          (rebuyShare ? 0 : soldBp * rebuySpent ~/ 10000);
       points.add(
         StackPoint(
           DateTime.parse(event['at']).toLocal(),
           stack,
-          truePerformance ? raw * (10000 - entry.n('soldBp')) ~/ 10000 : raw,
+          truePerformance ? staked : raw,
         ),
       );
     }
