@@ -625,7 +625,7 @@ class _LedgerHomeState extends State<LedgerHome> {
                     Navigator.pop(context);
                     info(
                       'Bug Report',
-                      'Beschreibe den Fehler, die Schritte und deine App-Version (Bankroll Tracker 0.1.3). Es werden keine Daten oder Logs automatisch versendet. Projektkontakt: Besitzer dieses lokalen Projekts.',
+                      'Beschreibe den Fehler, die Schritte und deine App-Version (Bankroll Tracker $appVersion). Es werden keine Daten oder Logs automatisch versendet. Projektkontakt: Besitzer dieses lokalen Projekts.',
                     );
                   },
                 ),
@@ -1626,12 +1626,6 @@ class _LedgerHomeState extends State<LedgerHome> {
               ),
               line('Netto Profit', value(stats.profit)),
               line('ROI', Text('${number(stats.roi)} %')),
-              line(
-                'Gewonnen / Verloren',
-                Text(
-                  '${stats.sessions.where((e) => result(e) > 0).length} / ${stats.sessions.where((e) => result(e) < 0).length}',
-                ),
-              ),
               line(
                 'Stunden / €/h',
                 Text('${number(stats.hours)} / ${money(stats.hourly)}'),
@@ -2802,8 +2796,8 @@ class _LedgerHomeState extends State<LedgerHome> {
               ),
             ]),
             card('Version / Status', [
-              const Text(
-                'Bankroll Tracker 0.1 · Lokaler Entwicklungsstand\nKeine Abos oder Käufe. Keine Übernahme fremder Lizenzen.\nVollständige Version 1.0: Migration noch ausstehend.',
+              Text(
+                'Bankroll Tracker $appVersion · Lokaler Entwicklungsstand\nKeine Abos oder Käufe. Keine Übernahme fremder Lizenzen.\nVollständige Version 1.0: Migration noch ausstehend.',
               ),
             ]),
           ]),
@@ -2929,8 +2923,10 @@ class _LedgerHomeState extends State<LedgerHome> {
             )) {
               await guarded(() async {
                 await repo.setState('live', null);
-                await DeviceServices.cancelReminder();
               });
+              try {
+                await DeviceServices.cancelReminder();
+              } catch (_) {}
             }
           },
           child: const Text('Verwerfen'),

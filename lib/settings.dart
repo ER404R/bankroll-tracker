@@ -372,7 +372,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   children: [
                     group('Bankroll Tracker', [
                       Text(
-                        'Version 0.1.3 · Android 8+\nInstalliert: $installation\nEigenständiger lokaler Poker-Bankroll-Tracker.\nEntwickelt für dieses Projekt. Keine Verbindung zum Anbieter der Referenz-App.',
+                        'Version $appVersion · Android 8+\nInstalliert: $installation\nEigenständiger lokaler Poker-Bankroll-Tracker.\nEntwickelt für dieses Projekt. Keine Verbindung zum Anbieter der Referenz-App.',
                       ),
                       const SizedBox(height: 12),
                       for (final title in [

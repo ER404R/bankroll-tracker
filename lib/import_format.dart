@@ -126,7 +126,17 @@ int exactMoney(dynamic v) {
       'Geldbeträge müssen Dezimalstrings mit Punkt und maximal 4 Nachkommastellen sein',
     );
   }
-  return amount(v);
+  // Machine input: parse the dot-decimal directly and bypass amount()'s
+  // German-thousands logic, so a 3-digit fractional group stays decimal
+  // (e.g. "1.234" -> 12340 units = 1.234, not 1234).
+  final negative = v.startsWith('-');
+  final body = negative ? v.substring(1) : v;
+  final dot = body.indexOf('.');
+  final whole = dot < 0 ? body : body.substring(0, dot);
+  final frac = dot < 0 ? '' : body.substring(dot + 1);
+  final value =
+      int.parse(whole) * 10000 + int.parse('${frac}0000'.substring(0, 4));
+  return negative ? -value : value;
 }
 
 DateTime strictDate(String s) {

@@ -39,6 +39,9 @@ String entryKindLabel(String kind) => isTournament(kind)
     ? 'Ein-/Auszahlung (Bestand)'
     : 'Archivierter Eintrag';
 const unit = 10000;
+
+/// Single source for the user-visible app version (mirrors pubspec `0.1.3+4`).
+const String appVersion = '0.1.3';
 String newId() => const Uuid().v4();
 int amount(String input) {
   var s = input.trim().replaceAll(' ', '');
@@ -215,39 +218,42 @@ class Entry {
 /// duration), so the union and non-union totals derive from the same intervals
 /// and agree for a single session.
 List<List<DateTime>> playIntervals(Entry e) {
+  final budget = e.seconds;
+  if (budget <= 0) return <List<DateTime>>[];
   final breaks = <List<DateTime>>[];
   for (final event in e.events) {
     if (event['kind'] == 'break' && event['end'] != null) {
-      breaks.add([DateTime.parse(event['at']), DateTime.parse(event['end'])]);
+      final at = DateTime.parse(event['at']);
+      final end = DateTime.parse(event['end']);
+      if (end.isAfter(at)) breaks.add([at, end]);
     }
   }
   breaks.sort((a, b) => a[0].compareTo(b[0]));
+  // Remove recorded break time capped at the authoritative breakSeconds
+  // (span - budget), then trim any surplus from the tail, so total play
+  // always equals Entry.seconds. Union and non-union therefore agree even
+  // when recorded break events and the break field desync after an edit.
+  final targetBreak = e.end.difference(e.start).inSeconds - budget;
   final intervals = <List<DateTime>>[];
-  final budget = e.seconds;
-  if (breaks.isEmpty) {
-    if (budget > 0) {
-      intervals.add([e.start, e.start.add(Duration(seconds: budget))]);
-    }
-    return intervals;
-  }
   var cursor = e.start;
-  var played = 0;
+  var removed = 0;
   for (final span in breaks) {
-    final at = span[0], end = span[1];
-    if (at.isAfter(cursor)) {
-      final limit = cursor.add(Duration(seconds: budget - played));
-      final stop = at.isBefore(limit) ? at : limit;
-      if (stop.isAfter(cursor)) {
-        intervals.add([cursor, stop]);
-        played += stop.difference(cursor).inSeconds;
-      }
-    }
-    if (end.isAfter(cursor)) cursor = end;
+    if (removed >= targetBreak) break;
+    final at = span[0].isBefore(cursor) ? cursor : span[0];
+    if (at.isAfter(cursor)) intervals.add([cursor, at]);
+    final want = span[1].difference(at).inSeconds;
+    final take = want < targetBreak - removed ? want : targetBreak - removed;
+    removed += take;
+    cursor = at.add(Duration(seconds: take));
   }
-  final remaining = budget - played;
-  if (remaining > 0 && cursor.isBefore(e.end)) {
-    final limit = cursor.add(Duration(seconds: remaining));
-    intervals.add([cursor, limit.isBefore(e.end) ? limit : e.end]);
+  if (cursor.isBefore(e.end)) {
+    var tailEnd = e.end;
+    final surplus = targetBreak - removed;
+    if (surplus > 0) {
+      tailEnd = tailEnd.subtract(Duration(seconds: surplus));
+      if (tailEnd.isBefore(cursor)) tailEnd = cursor;
+    }
+    if (tailEnd.isAfter(cursor)) intervals.add([cursor, tailEnd]);
   }
   return intervals;
 }
