@@ -544,8 +544,8 @@ class GlassDrawerPanel extends StatelessWidget {
     final t = tokensOf(context);
     if (t == null) return child;
     final panel = Container(
-      color: t.drawerFill,
       decoration: BoxDecoration(
+        color: t.drawerFill,
         border: Border(right: BorderSide(color: t.drawerEdge)),
       ),
       child: child,
