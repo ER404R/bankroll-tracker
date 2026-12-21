@@ -313,6 +313,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         fallback: true,
                       ),
                       toggle(
+                        'Liquid-Glass-Design',
+                        'glass',
+                        help:
+                            'Experiment: transluzente Glas-Flächen für App-Bar, Karten und Menü. Nach dem Speichern aktiv.',
+                      ),
+                      toggle(
                         'Schatten / Transparenz reduzieren',
                         'reduceEffects',
                         help: 'Das lokale Design verwendet bereits reduzierte Schatten.',

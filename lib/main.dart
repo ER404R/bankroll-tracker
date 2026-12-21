@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import 'domain.dart';
+import 'glass.dart';
 import 'reports.dart';
 import 'repository.dart';
 import 'entry_form.dart';
@@ -93,74 +94,7 @@ class _LedgerAppState extends State<LedgerApp> with WidgetsBindingObserver {
     locale: const Locale('de'),
     supportedLocales: const [Locale('de')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    theme: ThemeData(
-      brightness: prefs['theme'] == 'Hell' ? Brightness.light : Brightness.dark,
-      colorScheme:
-          ColorScheme.fromSeed(
-            seedColor: accent,
-            brightness: prefs['theme'] == 'Hell'
-                ? Brightness.light
-                : Brightness.dark,
-          ).copyWith(
-            primary: accent,
-            secondary: tournamentColor,
-            surface: prefs['theme'] == 'Hell'
-                ? Colors.white
-                : const Color(0xff0c2732),
-          ),
-      scaffoldBackgroundColor: prefs['theme'] == 'Hell'
-          ? const Color(0xffeef6f5)
-          : const Color(0xff174758),
-      cardTheme: CardThemeData(
-        elevation: 0,
-        margin: const EdgeInsets.only(bottom: 14),
-        color: prefs['theme'] == 'Hell'
-            ? Colors.white
-            : const Color(0xff0c2732),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-      inputDecorationTheme: const InputDecorationTheme(
-        border: OutlineInputBorder(
-          borderSide: BorderSide(color: Color(0xff395563)),
-          borderRadius: BorderRadius.all(Radius.circular(5)),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderSide: BorderSide(color: Color(0xff395563)),
-          borderRadius: BorderRadius.all(Radius.circular(5)),
-        ),
-        labelStyle: TextStyle(color: accent, fontSize: 12),
-        floatingLabelStyle: TextStyle(color: accent, fontSize: 12),
-        contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 14),
-        isDense: true,
-      ),
-      appBarTheme: const AppBarTheme(
-        centerTitle: true,
-        backgroundColor: Color(0xff0d2833),
-        foregroundColor: Colors.white,
-        surfaceTintColor: Colors.transparent,
-        iconTheme: IconThemeData(color: accent),
-        titleTextStyle: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-      ),
-      tabBarTheme: const TabBarThemeData(
-        labelColor: accent,
-        unselectedLabelColor: Color(0xff9baeb8),
-        indicatorColor: accent,
-        dividerColor: Colors.transparent,
-        labelStyle: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-      ),
-      floatingActionButtonTheme: const FloatingActionButtonThemeData(
-        shape: CircleBorder(),
-        backgroundColor: accent,
-        foregroundColor: Colors.white,
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          backgroundColor: accent,
-          foregroundColor: Colors.white,
-        ),
-      ),
-      useMaterial3: true,
-    ),
+    theme: appTheme(prefs),
     builder: (context, child) => MediaQuery(
       data: MediaQuery.of(context).copyWith(
         textScaler: TextScaler.linear(
@@ -205,6 +139,91 @@ class _LedgerAppState extends State<LedgerApp> with WidgetsBindingObserver {
   );
 }
 
+/// Builds the app theme. Keeps the current navy/teal look by default; the
+/// reversible Liquid-Glass POC (`prefs['glass']`) only makes the card and
+/// app-bar surfaces translucent so the frosted glass blends with the
+/// background. Purely visual — no data or workflow impact.
+ThemeData appTheme(Json prefs) {
+  final light = prefs['theme'] == 'Hell';
+  final brightness = light ? Brightness.light : Brightness.dark;
+  final theme = ThemeData(
+    brightness: brightness,
+    colorScheme:
+        ColorScheme.fromSeed(
+          seedColor: accent,
+          brightness: brightness,
+        ).copyWith(
+          primary: accent,
+          secondary: tournamentColor,
+          surface: light ? Colors.white : const Color(0xff0c2732),
+        ),
+    scaffoldBackgroundColor: light
+        ? const Color(0xffeef6f5)
+        : const Color(0xff174758),
+    cardTheme: CardThemeData(
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 14),
+      color: light ? Colors.white : const Color(0xff0c2732),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    ),
+    inputDecorationTheme: const InputDecorationTheme(
+      border: OutlineInputBorder(
+        borderSide: BorderSide(color: Color(0xff395563)),
+        borderRadius: BorderRadius.all(Radius.circular(5)),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderSide: BorderSide(color: Color(0xff395563)),
+        borderRadius: BorderRadius.all(Radius.circular(5)),
+      ),
+      labelStyle: TextStyle(color: accent, fontSize: 12),
+      floatingLabelStyle: TextStyle(color: accent, fontSize: 12),
+      contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+      isDense: true,
+    ),
+    appBarTheme: const AppBarTheme(
+      centerTitle: true,
+      backgroundColor: Color(0xff0d2833),
+      foregroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      iconTheme: IconThemeData(color: accent),
+      titleTextStyle: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+    ),
+    tabBarTheme: const TabBarThemeData(
+      labelColor: accent,
+      unselectedLabelColor: Color(0xff9baeb8),
+      indicatorColor: accent,
+      dividerColor: Colors.transparent,
+      labelStyle: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+    ),
+    floatingActionButtonTheme: const FloatingActionButtonThemeData(
+      shape: CircleBorder(),
+      backgroundColor: accent,
+      foregroundColor: Colors.white,
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: accent,
+        foregroundColor: Colors.white,
+      ),
+    ),
+    useMaterial3: true,
+  );
+  if (prefs['glass'] != true) return theme;
+  return theme.copyWith(
+    cardTheme: theme.cardTheme.copyWith(
+      color: (light ? Colors.white : const Color(0xff0c2732)).withValues(
+        alpha: light ? .6 : .4,
+      ),
+    ),
+    appBarTheme: theme.appBarTheme.copyWith(
+      backgroundColor: (light
+              ? Colors.white
+              : const Color(0xff0d2833))
+          .withValues(alpha: .72),
+    ),
+  );
+}
+
 class LedgerHome extends StatefulWidget {
   final LedgerRepository repo;
   final Json prefs;
@@ -241,6 +260,22 @@ class _LedgerHomeState extends State<LedgerHome> {
     'Wartung',
   ];
   LedgerRepository get repo => widget.repo;
+  /// Liquid-Glass POC toggle (Settings → Benutzeroberfläche).
+  bool get glass => widget.prefs['glass'] == true;
+
+  /// Surface wrapper: frosted [GlassCard] when the glass design is enabled,
+  /// otherwise the previous opaque [Card] with identical semantics.
+  Widget surface({
+    Key? key,
+    bool semanticContainer = true,
+    required Widget child,
+  }) => glass
+      ? GlassCard(key: key, grouped: true, child: child)
+      : Card(
+          key: key,
+          semanticContainer: semanticContainer,
+          child: child,
+        );
   @override
   void initState() {
     super.initState();
@@ -424,34 +459,35 @@ class _LedgerHomeState extends State<LedgerHome> {
     ),
   );
 
-  Widget card(String title, List<Widget> children, {Widget? trailing}) => Card(
-    semanticContainer: false,
-    child: Padding(
-      padding: const EdgeInsets.all(10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (title.isNotEmpty)
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
+  Widget card(String title, List<Widget> children, {Widget? trailing}) =>
+      surface(
+        semanticContainer: false,
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (title.isNotEmpty)
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
-                  ),
+                    ?trailing,
+                  ],
                 ),
-                ?trailing,
-              ],
-            ),
-          if (title.isNotEmpty) const SizedBox(height: 9),
-          ...children,
-        ],
-      ),
-    ),
-  );
+              if (title.isNotEmpty) const SizedBox(height: 9),
+              ...children,
+            ],
+          ),
+        ),
+      );
   Widget line(String label, Widget v) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 7),
     child: Row(
@@ -469,21 +505,35 @@ class _LedgerHomeState extends State<LedgerHome> {
       style: const TextStyle(color: Colors.blueGrey),
     ),
   );
-  Widget list(List<Widget> children) => DecoratedBox(
-    decoration: BoxDecoration(
-      gradient: LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: widget.prefs['theme'] == 'Hell'
-            ? [const Color(0xffe4f1f4), const Color(0xfff5f8fa)]
-            : [const Color(0xff153f50), const Color(0xff1c5367)],
-      ),
-    ),
-    child: ListView(
+  Widget list(List<Widget> children) {
+    final content = ListView(
       padding: const EdgeInsets.fromLTRB(10, 16, 10, 90),
       children: children,
-    ),
-  );
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: widget.prefs['theme'] == 'Hell'
+              ? [const Color(0xffe4f1f4), const Color(0xfff5f8fa)]
+              : [const Color(0xff153f50), const Color(0xff1c5367)],
+        ),
+      ),
+      child: glass
+          ? Stack(
+              children: [
+                // Coloured glows give the frosted cards something to bend;
+                // the shared BackdropGroup keeps repeated card blurs cheap.
+                const Positioned.fill(
+                  child: IgnorePointer(child: GlassGlow()),
+                ),
+                BackdropGroup(child: content),
+              ],
+            )
+          : content,
+    );
+  }
   @override
   Widget build(BuildContext context) {
     final currencies = bankrolls
@@ -494,6 +544,7 @@ class _LedgerHomeState extends State<LedgerHome> {
       length: page == 1 ? tabs.length : page == 2 ? 2 : 1,
       child: Scaffold(
         appBar: AppBar(
+          flexibleSpace: glass ? const GlassAppBarSheen() : null,
           title: Text(
             page == 0
                 ? 'Hallo!'
@@ -546,7 +597,9 @@ class _LedgerHomeState extends State<LedgerHome> {
         ),
         drawer: Drawer(
           width: MediaQuery.sizeOf(context).width * .65,
-          backgroundColor: const Color(0xff0c2732),
+          backgroundColor: glass
+              ? const Color(0xff0c2732).withValues(alpha: .9)
+              : const Color(0xff0c2732),
           child: SafeArea(
             child: Column(
               children: [
@@ -1059,7 +1112,7 @@ class _LedgerHomeState extends State<LedgerHome> {
     final balance = opening + t.balanceEffect;
     final columns = [cg, tr, t];
     return list([
-      Card(
+      surface(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(8, 14, 8, 8),
           child: Column(
@@ -1263,7 +1316,7 @@ class _LedgerHomeState extends State<LedgerHome> {
         final stats = kind == 'Cash Game' ? cg : tr;
         final wins = stats.sessions.where((e) => result(e) > 0).toList(),
             losses = stats.sessions.where((e) => result(e) < 0).toList();
-        return Card(
+        return surface(
           child: ExpansionTile(
             title: Text(kind),
             children: [
@@ -1456,7 +1509,7 @@ class _LedgerHomeState extends State<LedgerHome> {
   }
 
   Widget sessionCard(Entry e, {bool expanded = false, bool actions = true}) =>
-      Card(
+      surface(
         key: ValueKey(e.id),
         child: ExpansionTile(
           key: PageStorageKey('session-${e.id}'),
@@ -1587,7 +1640,7 @@ class _LedgerHomeState extends State<LedgerHome> {
       final stats = totals(
         included.where((e) => e.s('location') == location['id']).toList(),
       );
-      return Card(
+      return surface(
         child: ListTile(
           title: Text(location['name']),
           subtitle: Text(
@@ -1756,7 +1809,7 @@ class _LedgerHomeState extends State<LedgerHome> {
       ),
     );
     return list([
-      Card(
+      surface(
         semanticContainer: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
@@ -1786,7 +1839,7 @@ class _LedgerHomeState extends State<LedgerHome> {
           ),
         ),
       ),
-      Card(
+      surface(
         child: Column(
           children: [
             Row(
@@ -1964,7 +2017,7 @@ class _LedgerHomeState extends State<LedgerHome> {
           ),
         ])
       else ...[
-        Card(
+        surface(
           child: ListTile(
             title: Text('Spieler (${active.length})'),
             subtitle: Text(
@@ -1975,7 +2028,7 @@ class _LedgerHomeState extends State<LedgerHome> {
           ),
         ),
         ...active.map(
-          (p) => Card(
+          (p) => surface(
             child: ListTile(
               title: Text(p.name),
               onTap: () => playerDialog(existing: p),

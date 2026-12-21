@@ -1,0 +1,126 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:sqflite/sqflite.dart';
+import 'package:felt_ledger/device_services.dart';
+import 'package:felt_ledger/domain.dart';
+import 'package:felt_ledger/glass.dart';
+import 'package:felt_ledger/main.dart';
+import 'package:felt_ledger/repository.dart';
+import 'package:felt_ledger/settings.dart';
+
+class _UnusedDatabase implements Database {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Same in-memory repository pattern as settings_test: saved preferences are
+/// kept so the glass toggle's persistence can be asserted.
+class _FakeRepo extends LedgerRepository {
+  _FakeRepo({Json prefs = const {}}) : super(_UnusedDatabase()) {
+    _prefs.addAll(prefs);
+  }
+
+  final Map<String, dynamic> _prefs = {};
+  int writes = 0;
+
+  Json get stored => Map<String, dynamic>.from(_prefs);
+
+  @override
+  Future<dynamic> state(String key) async =>
+      key == 'preferences' ? Map<String, dynamic>.from(_prefs) : null;
+
+  @override
+  Future<void> setState(String key, dynamic value) async {
+    _prefs.addAll(Map<String, dynamic>.from(value as Map));
+    writes++;
+  }
+
+  @override
+  Future<List<Json>> definitions(String category) async =>
+      category == 'bankroll'
+      ? [
+          {'id': 'bank', 'currency': 'EUR'},
+        ]
+      : [];
+
+  @override
+  Future<List<Player>> players({bool activeOnly = false}) async => [];
+
+  @override
+  Future<List<Entry>> entries() async => [];
+}
+
+Future<void> _pumpSettings(WidgetTester tester, _FakeRepo repo) async {
+  // Very tall viewport: the settings list is long enough that the glass
+  // toggle would otherwise need scrolling before it can be tapped.
+  tester.view.physicalSize = const Size(800, 4600);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await tester.pumpWidget(
+    MaterialApp(
+      home: SettingsScreen(repo: repo, onChanged: () async {}),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  setUpAll(() => initializeDateFormatting('de'));
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(DeviceServices.channel, (call) async {
+          switch (call.method) {
+            case 'appInfo':
+              return <Object?, Object?>{};
+            default:
+              return null;
+          }
+        });
+  });
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(DeviceServices.channel, null);
+  });
+
+  testWidgets('Glass toggle persists like other settings', (tester) async {
+    final repo = _FakeRepo();
+    await _pumpSettings(tester, repo);
+    final toggle = find.widgetWithText(SwitchListTile, 'Liquid-Glass-Design');
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Einstellungen speichern'));
+    await tester.pumpAndSettle();
+    expect(repo.stored['glass'], isTrue);
+  });
+
+  testWidgets('Glass preference makes app-bar and card surfaces glassy', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      LedgerApp(repo: _FakeRepo(prefs: {'glass': true})),
+    );
+    await tester.pumpAndSettle();
+    final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    // The glass theme keeps the dark palette but makes surfaces translucent.
+    expect(app.theme!.brightness, Brightness.dark);
+    expect(app.theme!.cardTheme.color!.a, lessThan(1));
+    expect(app.theme!.appBarTheme.backgroundColor!.a, lessThan(1));
+    expect(find.byType(GlassCard), findsWidgets);
+    expect(find.byType(GlassAppBarSheen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Without the preference the previous surfaces remain', (
+    tester,
+  ) async {
+    await tester.pumpWidget(LedgerApp(repo: _FakeRepo()));
+    await tester.pumpAndSettle();
+    final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(app.theme!.cardTheme.color, const Color(0xff0c2732));
+    expect(app.theme!.appBarTheme.backgroundColor, const Color(0xff0d2833));
+    expect(find.byType(GlassCard), findsNothing);
+    expect(find.byType(Card), findsWidgets);
+  });
+}
