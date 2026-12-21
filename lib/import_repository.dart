@@ -141,10 +141,28 @@ class ImportRepository {
       final id = newId(), now = DateTime.now().toUtc().toIso8601String();
       final createdDefinitions = <Json>[], imported = <Json>[];
       final definitionIds = <String, String>{};
+      // Reuse definitions that already exist (from earlier batches or the app)
+      // by canonical content, so repeated imports do not create duplicate
+      // same-content locations/games in the selectors.
+      final existingDefinitions = <String, String>{};
+      for (final row in snapshot['definitions'] as List) {
+        final payload = object(
+          jsonDecode(row['payload'] as String),
+          'definition',
+        );
+        final content = Map<String, dynamic>.from(payload)..remove('id');
+        existingDefinitions['${row['category']}:${canonicalJson(content)}'] =
+            row['id'] as String;
+      }
       Future<String> definition(String category, Json values) async {
         if (values.isEmpty) return '';
         final key = '$category:${canonicalJson(values)}';
         if (definitionIds.containsKey(key)) return definitionIds[key]!;
+        final existing = existingDefinitions[key];
+        if (existing != null) {
+          definitionIds[key] = existing;
+          return existing;
+        }
         final did = newId(), payload = jsonEncode({...values, 'id': did});
         final row = {'id': did, 'category': category, 'payload': payload};
         await t.insert('definitions', row);
