@@ -28,7 +28,7 @@ class _Repo extends LedgerRepository {
   final finished = <Entry>[];
 
   @override
-  Future<List<Json>> definitions(String category) async => switch (category) {
+  Future<List<Json>> definitions(String category, {List<Entry>? sessions, Json? live}) async => switch (category) {
     'bankroll' => bankrolls,
     'location' => locationDefs,
     'game' => gameDefs,

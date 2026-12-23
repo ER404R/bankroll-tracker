@@ -19,7 +19,7 @@ class _MemoryRepo extends LedgerRepository {
   };
   Json? active;
   @override
-  Future<List<Json>> definitions(String category) async => defs[category] ?? [];
+  Future<List<Json>> definitions(String category, {List<Entry>? sessions, Json? live}) async => defs[category] ?? [];
   @override
   Future<void> saveDefinition(String category, Json data) async {
     defs.putIfAbsent(category, () => []).add(data);

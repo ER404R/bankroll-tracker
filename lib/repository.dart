@@ -78,7 +78,13 @@ class LedgerRepository {
     'CREATE TABLE IF NOT EXISTS players(id TEXT PRIMARY KEY, name TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0)',
   );
 
-  Future<List<Json>> definitions(String category) async {
+  /// [sessions] lets the caller reuse history it already loaded instead of
+  /// re-reading and decoding the whole table; [live] the live payload.
+  Future<List<Json>> definitions(
+    String category, {
+    List<Entry>? sessions,
+    Json? live,
+  }) async {
     final result =
         (await db.query(
               'definitions',
@@ -91,11 +97,12 @@ class LedgerRepository {
             )
             .toList();
     if (category == 'game') {
-      final sessions = (await entries()).map((e) => e.data).toList();
-      final live = await state('live');
-      if (live is Map<String, dynamic>) sessions.add(live);
+      final all = sessions ?? await entries();
+      final gameSessions = all.map((e) => e.data).toList();
+      final l = live ?? await state('live');
+      if (l is Map<String, dynamic>) gameSessions.add(l);
       for (final game in result) {
-        game['gameType'] = effectiveGameType(game, sessions);
+        game['gameType'] = effectiveGameType(game, gameSessions);
       }
     }
     return result;

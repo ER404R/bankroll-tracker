@@ -23,7 +23,7 @@ class _CaptureRepo extends LedgerRepository {
     ],
   };
   @override
-  Future<List<Json>> definitions(String category) async =>
+  Future<List<Json>> definitions(String category, {List<Entry>? sessions, Json? live}) async =>
       defs[category] ?? [];
   @override
   Future<void> saveEntry(Entry e) async {

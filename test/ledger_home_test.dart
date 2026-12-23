@@ -16,7 +16,7 @@ class _UnusedDatabase implements Database {
 class _CaptureRepo extends LedgerRepository {
   _CaptureRepo() : super(_UnusedDatabase());
   @override
-  Future<List<Json>> definitions(String category) async =>
+  Future<List<Json>> definitions(String category, {List<Entry>? sessions, Json? live}) async =>
       category == 'bankroll'
       ? [
           {'id': 'bank', 'currency': 'EUR'},

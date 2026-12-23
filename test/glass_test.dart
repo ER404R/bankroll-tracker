@@ -47,7 +47,7 @@ class _FakeRepo extends LedgerRepository {
   }
 
   @override
-  Future<List<Json>> definitions(String category) async =>
+  Future<List<Json>> definitions(String category, {List<Entry>? sessions, Json? live}) async =>
       category == 'bankroll'
       ? [
           {'id': 'bank', 'currency': 'EUR'},
@@ -74,7 +74,7 @@ class _LiveRepo extends _FakeRepo {
   _LiveRepo() : super(prefs: {'glass': true, 'fontSize': 1.3});
 
   @override
-  Future<List<Json>> definitions(String category) async {
+  Future<List<Json>> definitions(String category, {List<Entry>? sessions, Json? live}) async {
     if (category == 'location') {
       return [
         {'id': 'room', 'name': 'Test room', 'currency': 'EUR'},

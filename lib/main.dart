@@ -445,8 +445,10 @@ class _LedgerHomeState extends State<LedgerHome> {
       _ => 0,
     };
     refresh();
+    // Only the live page shows a running timer's elapsed clock; rebuilding
+    // the whole app every second on other pages is wasted work.
     timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && live != null) setState(() {});
+      if (mounted && page == 2 && live != null) setState(() {});
     });
   }
 
@@ -457,12 +459,14 @@ class _LedgerHomeState extends State<LedgerHome> {
   }
 
   Future<void> refresh() async {
+    // Load history once and reuse it for the game definitions; re-reading
+    // the whole table inside definitions('game') doubled every refresh.
     all = await repo.entries();
+    live = await repo.state('live');
     bankrolls = await repo.definitions('bankroll');
     locations = await repo.definitions('location');
-    games = await repo.definitions('game');
+    games = await repo.definitions('game', sessions: all, live: live);
     players = await loadPlayers(repo);
-    live = await repo.state('live');
     if (!bankrolls.any((b) => b['currency'] == reportCurrency) &&
         bankrolls.isNotEmpty) {
       reportCurrency = bankrolls.first['currency'];
@@ -668,20 +672,16 @@ class _LedgerHomeState extends State<LedgerHome> {
       ),
     ),
   );
-  Widget list(List<Widget> children) {
-    final content = ListView(
-      padding: glass
-          ? EdgeInsets.fromLTRB(
-              12,
-              16,
-              12,
-              floatingAdd && page != 2
-                  ? 96
-                  : 12 + MediaQuery.paddingOf(context).bottom,
-            )
-          : const EdgeInsets.fromLTRB(10, 16, 10, 90),
-      children: children,
-    );
+  EdgeInsets get _listPadding => glass
+      ? EdgeInsets.fromLTRB(
+          12,
+          16,
+          12,
+          floatingAdd && page != 2 ? 96 : 12 + MediaQuery.paddingOf(context).bottom,
+        )
+      : const EdgeInsets.fromLTRB(10, 16, 10, 90);
+
+  Widget _listShell(Widget content) {
     if (glass) return content;
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -696,6 +696,17 @@ class _LedgerHomeState extends State<LedgerHome> {
       child: content,
     );
   }
+
+  Widget list(List<Widget> children) =>
+      _listShell(ListView(padding: _listPadding, children: children));
+
+  /// Lazy variant for long lists: only visible items are built.
+  Widget listBuilder(
+    int itemCount,
+    Widget Function(BuildContext context, int index) builder,
+  ) => _listShell(
+    ListView.builder(padding: _listPadding, itemCount: itemCount, itemBuilder: builder),
+  );
 
   @override
   Widget build(BuildContext context) => DefaultTabController(
@@ -2039,47 +2050,60 @@ class _LedgerHomeState extends State<LedgerHome> {
           ],
         ),
       );
-  Widget sessions() => list([
-    if (included.isEmpty) empty('Keine Einträge für diese Auswahl.'),
-    for (final year in included.map((e) => e.start.year).toSet()) ...[
-      Builder(
-        builder: (c) {
-          final t = tokensOf(c);
-          return Center(
-            child: Container(
-              margin: const EdgeInsets.only(bottom: 18, top: 4),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              decoration: BoxDecoration(
-                color: t?.cardSurface ?? const Color(0xff0c2732),
-                borderRadius: BorderRadius.circular(t == null ? 16 : 4),
-                border: t == null ? null : Border.all(color: t.border),
-              ),
-              child: Text(
-                '$year',
-                style: TextStyle(
-                  color: t?.textTertiary ?? const Color(0xff88a5b2),
-                  fontSize: 13,
+  Widget sessions() {
+    if (included.isEmpty) return empty('Keine Einträge für diese Auswahl.');
+    // Lazy: build only the year headers and cards that are visible, not
+    // every card in the history. The plan keeps the original grouping order.
+    final items = <Object>[];
+    for (final year in included.map((e) => e.start.year).toSet()) {
+      items.add(year);
+      items.addAll(included.where((e) => e.start.year == year));
+    }
+    final hasBest = included.any((e) => e.session);
+    return listBuilder(items.length + (hasBest ? 1 : 0), (context, index) {
+      if (index == items.length) {
+        return card('Beste Sessions', [
+          ...(included.where((e) => e.session).toList()
+                ..sort((a, b) => result(b).compareTo(result(a))))
+              .take(5)
+              .map(
+                (e) => line(
+                  '${date(e.start)} · ${name(locations, e.s('location'))}',
+                  value(result(e)),
                 ),
               ),
-            ),
-          );
-        },
-      ),
-      ...included.where((e) => e.start.year == year).map((e) => sessionCard(e)),
-    ],
-    if (included.any((e) => e.session))
-      card('Beste Sessions', [
-        ...(included.where((e) => e.session).toList()
-              ..sort((a, b) => result(b).compareTo(result(a))))
-            .take(5)
-            .map(
-              (e) => line(
-                '${date(e.start)} · ${name(locations, e.s('location'))}',
-                value(result(e)),
+        ]);
+      }
+      final item = items[index];
+      if (item is int) {
+        final year = item;
+        return Builder(
+          builder: (c) {
+            final t = tokensOf(c);
+            return Center(
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 18, top: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                decoration: BoxDecoration(
+                  color: t?.cardSurface ?? const Color(0xff0c2732),
+                  borderRadius: BorderRadius.circular(t == null ? 16 : 4),
+                  border: t == null ? null : Border.all(color: t.border),
+                ),
+                child: Text(
+                  '$year',
+                  style: TextStyle(
+                    color: t?.textTertiary ?? const Color(0xff88a5b2),
+                    fontSize: 13,
+                  ),
+                ),
               ),
-            ),
-      ]),
-  ]);
+            );
+          },
+        );
+      }
+      return sessionCard(item as Entry);
+    });
+  }
   Widget locationList() => list([
     if (locations.isEmpty)
       card('Locations', [
@@ -3866,7 +3890,7 @@ class _LedgerHomeState extends State<LedgerHome> {
   }
 }
 
-class LedgerChart extends StatelessWidget {
+class LedgerChart extends StatefulWidget {
   final List<double> values;
   final bool cumulative, fill;
   final List<DateTime>? dates;
@@ -3878,22 +3902,58 @@ class LedgerChart extends StatelessWidget {
     this.dates,
   });
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 180,
-    child: values.isEmpty
-        ? Center(
-            child: Text(
-              'Noch keine Daten',
-              style: TextStyle(
-                color: tokensOf(context)?.textSecondary ?? Colors.blueGrey,
+  State<LedgerChart> createState() => _LedgerChartState();
+}
+
+class _LedgerChartState extends State<LedgerChart> {
+  // Reuse the painter while the data is unchanged so parent rebuilds do not
+  // force a repaint of an identical chart.
+  _Chart? _painter;
+  List<double>? _values;
+  List<DateTime>? _dates;
+  bool? _cumulative, _fill;
+  GlassTokens? _tokens;
+
+  @override
+  Widget build(BuildContext context) {
+    final values = widget.values;
+    final tokens = tokensOf(context);
+    if (_painter == null ||
+        !_sameList(_values, values) ||
+        !_sameList(_dates, widget.dates) ||
+        _cumulative != widget.cumulative ||
+        _fill != widget.fill ||
+        !identical(_tokens, tokens)) {
+      _values = values;
+      _dates = widget.dates;
+      _cumulative = widget.cumulative;
+      _fill = widget.fill;
+      _tokens = tokens;
+      _painter = _Chart(values, widget.cumulative, widget.fill, widget.dates, tokens);
+    }
+    return SizedBox(
+      height: 180,
+      child: values.isEmpty
+          ? Center(
+              child: Text(
+                'Noch keine Daten',
+                style: TextStyle(
+                  color: tokens?.textSecondary ?? Colors.blueGrey,
+                ),
               ),
-            ),
-          )
-        : CustomPaint(
-            painter: _Chart(values, cumulative, fill, dates, tokensOf(context)),
-            size: Size.infinite,
-          ),
-  );
+            )
+          : CustomPaint(painter: _painter, size: Size.infinite),
+    );
+  }
+}
+
+bool _sameList<T>(List<T>? a, List<T>? b) {
+  if (a == null || b == null) return a == null && b == null;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }
 
 class _Chart extends CustomPainter {

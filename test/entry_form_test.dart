@@ -28,7 +28,7 @@ class _CaptureRepo extends LedgerRepository {
   Future<dynamic> state(String key) async => null;
 
   @override
-  Future<List<Json>> definitions(String category) async => [];
+  Future<List<Json>> definitions(String category, {List<Entry>? sessions, Json? live}) async => [];
 
   @override
   Future<List<Player>> players({bool activeOnly = false}) async => [];

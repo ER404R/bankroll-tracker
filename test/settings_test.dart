@@ -41,7 +41,7 @@ class _FakeRepo extends LedgerRepository {
   }
 
   @override
-  Future<List<Json>> definitions(String category) async =>
+  Future<List<Json>> definitions(String category, {List<Entry>? sessions, Json? live}) async =>
       category == 'bankroll'
       ? [
           {'id': 'bank', 'currency': 'EUR'},
