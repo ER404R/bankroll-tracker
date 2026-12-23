@@ -62,28 +62,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.dispose();
   }
 
-  Widget group(String name, List<Widget> children) => glassSurface(
-    context,
-    margin: const EdgeInsets.only(bottom: 16),
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            name.toUpperCase(),
-            style: const TextStyle(
-              color: Color(0xff49afd0),
-              letterSpacing: 1.5,
-              fontSize: 12,
+  Widget group(String name, List<Widget> children) {
+    final t = tokensOf(context);
+    return glassSurface(
+      context,
+      margin: const EdgeInsets.only(bottom: 16),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              t == null ? name.toUpperCase() : name,
+              style: t == null
+                  ? const TextStyle(
+                      color: Color(0xff49afd0),
+                      letterSpacing: 1.5,
+                      fontSize: 12,
+                    )
+                  : TextStyle(
+                      color: t.textPrimary,
+                      letterSpacing: .1,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
             ),
-          ),
-          const SizedBox(height: 16),
-          ...children,
-        ],
+            const SizedBox(height: 16),
+            ...children,
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
+
   Widget choice(
     String label,
     String key,
@@ -92,7 +103,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   ) => Padding(
     padding: const EdgeInsets.only(bottom: 16),
     child: DropdownButtonFormField<String>(
-      initialValue: prefs[key] ?? fallback,
+      // Unknown legacy choices must not prevent opening Settings. Keep the
+      // stored value intact until the owner selects a replacement.
+      initialValue: values.contains(prefs[key]) ? prefs[key] : fallback,
       isExpanded: true,
       decoration: InputDecoration(labelText: label),
       items: values
@@ -147,6 +160,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  // Glass list gutters follow the shared 12 px scale (CONVERGED §4).
+  EdgeInsets get listPadding => tokensOf(context) == null
+      ? const EdgeInsets.all(16)
+      : const EdgeInsets.fromLTRB(12, 16, 12, 16);
+
   @override
   Widget build(BuildContext context) => DefaultTabController(
     length: 3,
@@ -176,12 +194,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
           : TabBarView(
               children: [
                 ListView(
-                  padding: const EdgeInsets.all(16),
+                  padding: listPadding,
                   children: [
                     if (error != null)
                       Text(
                         error!,
-                        style: const TextStyle(color: Colors.redAccent),
+                        style: TextStyle(
+                          color:
+                              tokensOf(context)?.negative ?? Colors.redAccent,
+                        ),
                       ),
                     group('Allgemein', [
                       choice('Sprache', 'language', ['Deutsch'], 'Deutsch'),
@@ -232,8 +253,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           }
                         },
                       ),
-                      const Text(
+                      Text(
                         'Im Live-Modus während einer Pause „Pausen-Timer setzen“ wählen. Erinnerung ungefähr zwei Minuten vor Ende; Android-Energiesparen kann Alarme verzögern.',
+                        style: TextStyle(
+                          color: tokensOf(context)?.textSecondary,
+                        ),
                       ),
                     ]),
                     group('Datenschutz / Sicherheit', [
@@ -310,21 +334,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                       toggle('Zeitpicker mit Rad', 'wheelPicker'),
                       toggle(
-                        'Floating Buttons',
+                        'Schwebende Plus-Taste',
                         'floatingButtons',
-                        fallback: true,
+                        fallback: prefs['glass'] == false,
+                        help: 'Ausgeschaltet bleibt die Plus-Taste oben in der Titelleiste.',
                       ),
                       toggle(
-                        'Liquid-Glass-Design',
+                        'Tiefsee-Design',
                         'glass',
-                        help:
-                            'Tiefsee Glass: froste Glas-Flächen für App-Bar, Karten, Menü und Diagramme. Nach dem Speichern aktiv. Aus zeigt das bisherige Design.',
+                        fallback: true,
+                        help: 'Klare Linien und kompakte Tabellen. Für das klassische Design ausschalten und speichern.',
                       ),
                       toggle(
-                        'Schatten / Transparenz reduzieren',
+                        'Transparenz reduzieren',
                         'reduceEffects',
-                        help:
-                            'Mit Tiefsee Glass: Blur aus, Flächen flach gefärbt, keine Animationen.',
+                        help: 'Im Tiefsee-Design werden Karten und Tabellen undurchsichtig.',
                       ),
                     ]),
                     group('Sonstiges', [
@@ -367,7 +391,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
                 ListView(
-                  padding: const EdgeInsets.all(16),
+                  padding: listPadding,
                   children: [
                     group('Partner Deals', [
                       const Text(
@@ -377,7 +401,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
                 ListView(
-                  padding: const EdgeInsets.all(16),
+                  padding: listPadding,
                   children: [
                     group('Bankroll Tracker', [
                       Text(
@@ -399,7 +423,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             Padding(
                               padding: const EdgeInsets.only(bottom: 16),
                               child: Text(switch (title) {
-                                'Handbuch' => 'Über + eine Session erfassen. Unter Wartung Startkapital, Locations und Spiele verwalten. Transfers ändern nur den Saldo. Live Sessions bleiben nach Neustart erhalten.',
+                                'Handbuch' => 'Über + eine Live Session vorbereiten oder zur laufenden Session zurückkehren. Unter Manuell abgeschlossene Sessions, Transfers und Staking eintragen. Unter Wartung Startkapital, Locations und Spiele verwalten. Transfers ändern nur den Saldo. Live Sessions bleiben nach Neustart erhalten.',
                                 'Tutorials' => '1. Location und Spiel erstellen. 2. Session mit Buy-in und Cash-out speichern. 3. Berichte öffnen.',
                                 'FAQ' => 'Keine Daten sichtbar? Filter und Währung prüfen. Gemischte Währungen werden nie automatisch umgerechnet.',
                                 'Datenschutz' => 'Einträge und Einstellungen bleiben lokal in der Android-App-Datenbank. Keine Analyse, keine Werbung, kein Server. Android-Gerätesicherung kann je nach Systemeinstellung gelten.',

@@ -334,10 +334,41 @@ void main() {
       expect(find.byType(FloatingActionButton), findsNothing);
       await tester.tap(find.byKey(const ValueKey('appbar-add')));
       await tester.pumpAndSettle();
-      expect(find.text('Session eintragen'), findsOneWidget);
-      expect(find.text('Live Session starten'), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.byKey(const ValueKey('inline-start')), findsOneWidget);
+      expect(find.widgetWithText(Tab, 'Manuell'), findsOneWidget);
+      await tester.tap(find.byTooltip('Zurück'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hallo!'), findsOneWidget);
     },
   );
+
+  testWidgets('Back from floating add restores the selected Bankroll tab', (
+    tester,
+  ) async {
+    await _pumpHome(tester, _Repo());
+    await _drawerTo(tester, 'Bankroll');
+    await tester.tap(find.widgetWithText(Tab, 'SESSION'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('inline-start')), findsOneWidget);
+    await tester.tap(find.text('Manuell'));
+    await tester.pumpAndSettle();
+    expect(find.text('Speichern'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    expect(find.text('Players'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Players'), findsNothing);
+    expect(find.text('Speichern'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    final context = tester.element(find.widgetWithText(Tab, 'SESSION'));
+    expect(DefaultTabController.of(context).index, 1);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'session chart legend follows the gradient profit direction',

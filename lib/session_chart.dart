@@ -72,6 +72,13 @@ List<StackPoint> stackPoints(
   return points;
 }
 
+Color _profitInk(int profit, GlassTokens? t) {
+  if (profit == 0 && t != null) return t.textSecondary;
+  return profit > 0
+      ? t?.positive ?? const Color(0xff21da16)
+      : t?.negative ?? const Color(0xfff15d6b);
+}
+
 class SessionChart extends StatelessWidget {
   final Entry entry;
   final bool active, truePerformance;
@@ -132,13 +139,12 @@ class SessionChart extends StatelessWidget {
     // the legend swatch follows that direction instead of claiming a solid
     // red line.
     final t = tokensOf(context);
-    final profitUp =
-        stackPoints(
-          entry,
-          active: active,
-          truePerformance: truePerformance,
-        ).last.profit >
-        0;
+    final points = stackPoints(
+      entry,
+      active: active,
+      truePerformance: truePerformance,
+    );
+    final awaitingStack = active && points.length == 1;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -159,17 +165,34 @@ class SessionChart extends StatelessWidget {
                 : GlassWell(
                     chart: true,
                     padding: const EdgeInsets.all(8),
-                    child: SizedBox(
-                      height: 180,
-                      child: CustomPaint(
-                        painter: _SessionPainter(
-                          entry,
-                          active,
-                          truePerformance,
-                          t,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        SizedBox(
+                          width: double.infinity,
+                          height: awaitingStack ? 126 : 180,
+                          child: CustomPaint(
+                            painter: _SessionPainter(
+                              entry,
+                              active,
+                              truePerformance,
+                              t,
+                            ),
+                          ),
                         ),
-                        size: Size.infinite,
-                      ),
+                        if (awaitingStack)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: Text(
+                              'Verlauf ab dem ersten Stack-Update',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: t.textSecondary,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
           ),
@@ -181,33 +204,29 @@ class SessionChart extends StatelessWidget {
             runSpacing: 4,
             children: [
               Text(
-                '┄ STACK',
+                t == null ? '┄ STACK' : '┄ Stack',
                 style: TextStyle(
                   color: t?.stackTrace ?? const Color(0xff62c0da),
                   fontSize: 11,
                 ),
               ),
-              Text(
-                '&',
-                style: TextStyle(
-                  color: t?.textSecondary ?? Colors.blueGrey,
-                  fontSize: 11,
+              if (t == null)
+                const Text(
+                  '&',
+                  style: TextStyle(color: Colors.blueGrey, fontSize: 11),
                 ),
-              ),
               Text(
-                '━ PROFIT',
+                t == null ? '━ PROFIT' : '━ Profit',
                 style: TextStyle(
-                  color: profitUp
-                      ? t?.positive ?? const Color(0xff21da16)
-                      : t?.negative ?? const Color(0xfff15d6b),
+                  color: _profitInk(points.last.profit, t),
                   fontSize: 11,
                 ),
               ),
               Text(
                 'R Rebuy · A Add-on · N Notiz',
                 style: TextStyle(
-                  color: t?.textTertiary ?? Colors.blueGrey,
-                  fontSize: 10,
+                  color: t?.textSecondary ?? Colors.blueGrey,
+                  fontSize: t == null ? 10 : 11,
                 ),
               ),
             ],
@@ -326,9 +345,7 @@ class _SessionPainter extends CustomPainter {
           colors: [
             const Color(0xffd2b44c),
             const Color(0xffef9a64),
-            points.last.profit > 0
-                ? tk?.positive ?? const Color(0xff21da16)
-                : tk?.negative ?? const Color(0xfff15d6b),
+            _profitInk(points.last.profit, tk),
           ],
         ).createShader(plot)
         ..strokeWidth = 2
@@ -348,28 +365,45 @@ class _SessionPainter extends CustomPainter {
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    zeroLabel.paint(canvas, Offset(3, zeroY - 14));
-    for (final e in entry.events.where(
-      (e) =>
-          e['kind'] == 'rebuy' || e['kind'] == 'addon' || e['kind'] == 'note',
-    )) {
-      final dx = x(DateTime.parse(e['at']));
+    // In all-negative sessions the zero sits at the top, where it would
+    // collide with the high value label; move it to the free right side.
+    final zeroLabelX = tk != null && zeroY - 14 < top + 12
+        ? w - zeroLabel.width - 3
+        : 3.0;
+    zeroLabel.paint(canvas, Offset(zeroLabelX, zeroY - 14));
+    final markers =
+        entry.events
+            .where(
+              (e) =>
+                  e['kind'] == 'rebuy' ||
+                  e['kind'] == 'addon' ||
+                  e['kind'] == 'note',
+            )
+            .map((e) => (dx: x(DateTime.parse(e['at'])), kind: '${e['kind']}'))
+            .toList()
+          ..sort((a, b) => a.dx.compareTo(b.dx));
+    var lastLetterX = double.negativeInfinity;
+    for (final marker in markers) {
+      final dx = marker.dx;
       canvas.drawLine(
         Offset(dx, top),
         Offset(dx, bottom),
         Paint()
-          ..color = tk?.gridLine ?? Colors.blueGrey.withValues(alpha: .45)
+          ..color = tk?.axisLabel ?? Colors.blueGrey.withValues(alpha: .45)
           ..strokeWidth = 1,
       );
+      // Narrow phones: skip a letter that would overlap the previous one;
+      // the event dialog still lists every event.
+      if (tk != null && dx - lastLetterX < 14) continue;
       final text = TextPainter(
         text: TextSpan(
-          text: e['kind'] == 'rebuy'
+          text: marker.kind == 'rebuy'
               ? 'R'
-              : e['kind'] == 'addon'
+              : marker.kind == 'addon'
               ? 'A'
               : 'N',
           style: TextStyle(
-            fontSize: 10,
+            fontSize: tk == null ? 10 : 11,
             color: tk?.axisLabel ?? Colors.blueGrey,
             fontFeatures: tk == null
                 ? null
@@ -378,7 +412,8 @@ class _SessionPainter extends CustomPainter {
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      text.paint(canvas, Offset(dx.clamp(0, w - 10), 1));
+      text.paint(canvas, Offset(dx.clamp(0, w - text.width), 1));
+      lastLetterX = dx;
     }
     for (final tuple in [(low, bottom), (high, top)]) {
       final text = TextPainter(

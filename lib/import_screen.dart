@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'device_services.dart';
 import 'domain.dart';
+import 'glass.dart';
 import 'import_format.dart';
 import 'import_repository.dart';
 import 'repository.dart';
@@ -69,23 +70,85 @@ class _ImportScreenState extends State<ImportScreen> {
       ) ??
       false;
   String money(int n, String currency) => '${moneyInput(n)} $currency';
+
+  /// Flat heading grammar shared with the Home dashboard (16 px w600).
+  Widget heading(String text, GlassTokens? t) => Text(
+    text,
+    style: t == null
+        ? const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)
+        : TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            letterSpacing: .1,
+            color: t.textPrimary,
+          ),
+  );
+
+  /// One summary figure. Classic renders the old plain label line; glass
+  /// splits it into a muted label and an outcome-coloured value that wraps
+  /// end-aligned on narrow screens.
+  Widget _statRow(String label, String value, num outcome, GlassTokens? t) {
+    if (t == null) return Text('$label: $value');
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                color: t.textSecondary,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          Flexible(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Text(
+                value,
+                textAlign: TextAlign.right,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: outcome < 0
+                      ? t.negative
+                      : outcome > 0
+                      ? t.positive
+                      : t.textPrimary,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = preview;
+    final t = tokensOf(context);
+    // Sorted once; the summary only needs the first and last date.
+    final sortedDates = p == null
+        ? <String>[]
+        : (p.document.records.map((r) => r.date).toList()..sort());
     return PopScope(
       canPop: !busy,
       child: Scaffold(
         appBar: AppBar(title: const Text('JSON importieren')),
         body: ListView(
-          padding: const EdgeInsets.all(16),
+          // Glass list gutters follow the shared 12 px scale (CONVERGED §4).
+          padding: t == null
+              ? const EdgeInsets.all(16)
+              : const EdgeInsets.fromLTRB(12, 16, 12, 16),
           children: [
-            const Text(
-              'Bankroll-Tracker-Importdatei (.json)',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
+            heading('Bankroll-Tracker-Importdatei (.json)', t),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               'Die Datei wird nur auf diesem Gerät gelesen. Vor dem Speichern siehst du eine Vorschau. Bestehende Einträge werden nicht überschrieben; Startkapital und Einstellungen bleiben erhalten.',
+              style: TextStyle(color: t?.textSecondary),
             ),
             const SizedBox(height: 12),
             FilledButton.icon(
@@ -121,34 +184,58 @@ class _ImportScreenState extends State<ImportScreen> {
             if (notice != null)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Text(notice!),
+                child: Text(notice!, style: TextStyle(color: t?.textSecondary)),
               ),
             if (p != null) ...[
-              const Divider(),
-              Text(
-                'Vorschau · ${p.document.sourceName}',
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
+              Divider(color: t?.rowRule),
+              heading('Vorschau · ${p.document.sourceName}', t),
+              // GlassWell passes its child through in classic mode, so the
+              // summary exists once with style branches only.
+              GlassWell(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      '${p.document.records.length} Datensätze · ${p.document.currency}',
+                      style: t == null
+                          ? null
+                          : TextStyle(color: t.textSecondary, fontSize: 12),
+                    ),
+                    Text(
+                      '${sortedDates.first} bis ${sortedDates.last}',
+                      style: t == null
+                          ? null
+                          : TextStyle(color: t.textSecondary, fontSize: 12),
+                    ),
+                    Text(
+                      '${p.additions.length} neu · ${p.duplicates.length} bereits importiert · ${p.conflicts.length} Konflikte',
+                      style: t == null
+                          ? null
+                          : TextStyle(color: t.textSecondary, fontSize: 12),
+                    ),
+                    if (t != null) const SizedBox(height: 6),
+                    _statRow(
+                      'Ergebnis aller Quelldatensätze',
+                      money(p.document.total, p.document.currency),
+                      p.document.total,
+                      t,
+                    ),
+                    _statRow(
+                      'Änderung deiner Bankroll',
+                      money(p.effect, p.document.currency),
+                      p.effect,
+                      t,
+                    ),
+                  ],
                 ),
               ),
               Text(
-                '${p.document.records.length} Datensätze · ${p.document.currency}',
-              ),
-              Text(
-                '${(p.document.records.map((r) => r.date).toList()..sort()).first} bis ${(p.document.records.map((r) => r.date).toList()..sort()).last}',
-              ),
-              Text(
-                '${p.additions.length} neu · ${p.duplicates.length} bereits importiert · ${p.conflicts.length} Konflikte',
-              ),
-              Text(
-                'Ergebnis aller Quelldatensätze: ${money(p.document.total, p.document.currency)}',
-              ),
-              Text(
-                'Änderung deiner Bankroll: ${money(p.effect, p.document.currency)}',
-              ),
-              const Text(
                 'Fehlerhafte Dateien werden vollständig abgewiesen. Unbekannte Zusatzfelder bleiben in der gespeicherten Quelldatei erhalten.',
+                style: TextStyle(color: t?.textSecondary),
               ),
               ExpansionTile(
                 title: const Text('Abdeckung und Hinweise'),
@@ -202,6 +289,16 @@ class _ImportScreenState extends State<ImportScreen> {
                       subtitle: Text('Quell-ID ${r.sourceId}'),
                       trailing: Text(
                         money(r.expectedResult, p.document.currency),
+                        style: t == null
+                            ? null
+                            : TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: r.expectedResult < 0
+                                    ? t.negative
+                                    : r.expectedResult > 0
+                                    ? t.positive
+                                    : t.textPrimary,
+                              ),
                       ),
                       onTap: () => Navigator.push(
                         context,
@@ -258,24 +355,34 @@ class _ImportScreenState extends State<ImportScreen> {
                 child: const Text('Vorschau verwerfen'),
               ),
             ],
-            const Divider(),
-            const Text(
-              'Importverlauf',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
+            Divider(color: t?.rowRule),
+            heading('Importverlauf', t),
             for (final h in history)
-              Card(
+              glassSurface(
+                context,
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('${h['sourceName']} · ${h['count']} Einträge'),
                       Text(
-                        '${h['createdAt']} · ${h['status'] == 'imported' ? 'Importiert' : 'Zurückgenommen'}',
+                        '${h['sourceName']} · ${h['count']} Einträge',
+                        style: t == null
+                            ? null
+                            : TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: t.textPrimary,
+                              ),
                       ),
                       Text(
-                        'Abgleich: ${money(h['effect'] as int, h['currency'] as String)}',
+                        '${h['createdAt']} · ${h['status'] == 'imported' ? 'Importiert' : 'Zurückgenommen'}',
+                        style: TextStyle(color: t?.textSecondary),
+                      ),
+                      _statRow(
+                        'Abgleich',
+                        money(h['effect'] as int, h['currency'] as String),
+                        h['effect'] as int,
+                        t,
                       ),
                       Wrap(
                         spacing: 8,

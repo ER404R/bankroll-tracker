@@ -200,7 +200,7 @@ void main() {
     await tester.pumpAndSettle();
     final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
     expect(app.theme!.brightness, Brightness.light);
-    final context = tester.element(find.text('Hallo!'));
+    final context = tester.element(find.text('Home'));
     expect(MediaQuery.textScalerOf(context).scale(1), closeTo(1.3, 0.0001));
   });
 
@@ -209,7 +209,7 @@ void main() {
     await tester.pumpAndSettle();
     final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
     expect(app.theme!.brightness, Brightness.dark);
-    final context = tester.element(find.text('Hallo!'));
+    final context = tester.element(find.text('Home'));
     expect(MediaQuery.textScalerOf(context).scale(1), 1);
   });
 

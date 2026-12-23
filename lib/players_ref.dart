@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'domain.dart';
+import 'glass.dart';
 import 'repository.dart';
 import 'staking.dart';
 
@@ -129,85 +130,132 @@ class PlayersStatsView extends StatelessWidget {
   final String Function(int) money;
   const PlayersStatsView({super.key, required this.stats, required this.money});
 
-  Widget _line(String label, Widget value) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 3),
+  Widget _line(String label, Widget value, GlassTokens? t) => Padding(
+    padding: EdgeInsets.symmetric(vertical: t == null ? 3 : 6),
     child: Row(
       children: [
-        Expanded(child: Text(label)),
-        value,
+        Expanded(
+          child: Text(
+            label,
+            style: t == null
+                ? null
+                : TextStyle(
+                    color: t.textSecondary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
+          ),
+        ),
+        // End-aligned and flexible: short values sit as before, long ones
+        // wrap instead of overflowing on narrow screens.
+        Flexible(
+          child: Align(alignment: Alignment.centerRight, child: value),
+        ),
       ],
     ),
   );
 
-  Widget _money(int n, {bool colored = false}) => Text(
+  Widget _money(int n, {required bool colored, GlassTokens? t}) => Text(
     money(n),
     style: TextStyle(
       color: colored
           ? (n < 0
-                ? _negative
+                ? t?.negative ?? _negative
                 : n > 0
-                ? _positive
-                : null)
-          : null,
+                ? t?.positive ?? _positive
+                : t?.textPrimary)
+          : t?.textPrimary,
       fontWeight: colored ? FontWeight.w600 : FontWeight.normal,
     ),
   );
 
+  /// One player block. Glass renders inside the surrounding card as a plain
+  /// block separated by hairlines (no nested cards); classic keeps its Card.
+  Widget _player(PlayerDealStat s, GlassTokens? t) {
+    final rows = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          s.player.name,
+          style: TextStyle(
+            fontSize: t == null ? 16 : 15,
+            fontWeight: FontWeight.w600,
+            letterSpacing: t == null ? null : -.1,
+            color: t?.textPrimary,
+          ),
+        ),
+        SizedBox(height: t == null ? 6 : 8),
+        _line(
+          'Gegeben (ich backinge)',
+          _money(s.given, colored: false, t: t),
+          t,
+        ),
+        _line('Erhalten', _money(s.received, colored: false, t: t), t),
+        _line('Netto', _money(s.net, colored: true, t: t), t),
+        _line(
+          'Deals',
+          Text(
+            '${s.deals} · ${s.wins}W / ${s.losses}L'
+            '${s.open > 0 ? ' · ${s.open} offen' : ''}',
+            style: t == null ? null : TextStyle(color: t.textPrimary),
+          ),
+          t,
+        ),
+        if (s.backerDeals > 0) ...[
+          t == null
+              ? const Divider()
+              : Divider(height: 20, thickness: 1, color: t.rowRule),
+          _line(
+            'Backet mich',
+            Text(
+              '${s.backerDeals}× · ${money(s.backerStake)}',
+              style: t == null ? null : TextStyle(color: t.textPrimary),
+            ),
+            t,
+          ),
+          _line(
+            'Mein Ergebnis dort',
+            _money(s.backerMyResult, colored: true, t: t),
+            t,
+          ),
+        ],
+      ],
+    );
+    if (t == null) {
+      return Card(
+        child: Padding(padding: const EdgeInsets.all(12), child: rows),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: rows,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final t = tokensOf(context);
     if (stats.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.all(24),
+      return Padding(
+        padding: const EdgeInsets.all(24),
         child: Text(
           'Noch keine Staking-Beziehungen. Spieler erscheinen hier, sobald sie in Staking-Einträgen vorkommen.',
           textAlign: TextAlign.center,
-          style: TextStyle(color: Colors.blueGrey),
+          style: TextStyle(color: t?.textSecondary ?? Colors.blueGrey),
         ),
       );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final s in stats)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    s.player.name,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  _line('Gegeben (ich backinge)', _money(s.given)),
-                  _line('Erhalten', _money(s.received)),
-                  _line('Netto', _money(s.net, colored: true)),
-                  _line(
-                    'Deals',
-                    Text(
-                      '${s.deals} · ${s.wins}W / ${s.losses}L'
-                      '${s.open > 0 ? ' · ${s.open} offen' : ''}',
-                    ),
-                  ),
-                  if (s.backerDeals > 0) ...[
-                    const Divider(),
-                    _line(
-                      'Backet mich',
-                      Text('${s.backerDeals}× · ${money(s.backerStake)}'),
-                    ),
-                    _line(
-                      'Mein Ergebnis dort',
-                      _money(s.backerMyResult, colored: true),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
+        for (var i = 0; i < stats.length; i++) ...[
+          // Glass: one hairline between players; classic keeps card spacing.
+          if (i > 0)
+            t == null
+                ? const SizedBox(height: 12)
+                : Container(height: 1, color: t.rowRule),
+          _player(stats[i], t),
+        ],
       ],
     );
   }

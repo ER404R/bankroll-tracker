@@ -171,15 +171,13 @@ void main() {
     // Cancellation must not create an entry.
     await tester.tap(find.text('Session eintragen').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Abbrechen'));
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('inline-start')), findsOneWidget);
+    await tester.tap(find.byTooltip('Zurück'));
     await tester.pumpAndSettle();
     expect(await repo.entries(), isEmpty);
     Future<void> choose(String label, String value) async {
-      await Scrollable.ensureVisible(
-        tester.element(find.text(label.toUpperCase()).last),
-        alignment: .5,
-      );
-      await tester.pumpAndSettle();
       final dropdown = find.byWidgetPredicate(
         (w) =>
             w is DropdownButtonFormField<String> &&
@@ -187,6 +185,8 @@ void main() {
               label == 'Location' ? 'location-' : 'game-',
             ),
       );
+      await Scrollable.ensureVisible(tester.element(dropdown), alignment: .5);
+      await tester.pumpAndSettle();
       await tester.tap(dropdown);
       await tester.pumpAndSettle();
       await tester.tap(
@@ -205,7 +205,9 @@ void main() {
     }
 
     // Start is an explicit UI commit; no account or location permission is needed.
-    await openPage('Live Session');
+    await tester.tap(find.byTooltip('Eintrag hinzufügen'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
     expect(find.text('Session konfigurieren'), findsNothing);
     await choose('Location', location['name'] as String);
     await choose('Spiel', game['name'] as String);

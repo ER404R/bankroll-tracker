@@ -1,49 +1,33 @@
 import 'package:flutter/material.dart';
 
-/// Tiefsee Glass — reversible, purely visual glass surfaces.
-///
-/// STATIC variant per `docs/design/CONVERGED.md`: one cyan/teal ambient glow
-/// field that never drifts, no parallax, no background animation. One grammar
-/// for every surface: bounded backdrop blur ("frost"), a cool tint, exactly
-/// three depth cues (tint, bright top edge + deep shadow, deep shadow) and
-/// hairline borders. Buttons/FAB are the only solid surfaces.
-///
-/// Everything is opt-in via the "Liquid-Glass-Design" preference; disabling it
-/// restores the previous theme exactly. `Schatten / Transparenz reduzieren`
-/// gates the blur and glow per CONVERGED §7 (flat tinted surfaces, static).
-
-/// The Tiefsee Glass token set, registered as a [ThemeExtension] only when the
-/// glass design is enabled. Widgets read it via [tokensOf] and fall back to
-/// the previous rendering when it is `null`, so the toggle is fully reversible.
+/// Only registered when the glass preference is on. A null result keeps the
+/// classic appearance.
 GlassTokens? tokensOf(BuildContext context) =>
     Theme.of(context).extension<GlassTokens>();
 
-/// Brand cyan (CONVERGED §3: unchanged `#49AFD0` — primary actions, FAB).
-const Color glassAccent = Color(0xff49afd0);
-
 class GlassTokens extends ThemeExtension<GlassTokens> {
-  /// Canvas gradient (dark "Tiefsee" / light "Seichtes Wasser").
-  final Color canvasTop, canvasBottom;
+  /// Flat canvas colour (dark "Tiefsee" / light "Seichtes Wasser").
+  final Color canvasTop;
 
-  /// The single ambient glow field — one cyan/teal hue family, static.
-  final Color glowTeal, glowDeep, glowCyan;
+  /// Fine muted hairline for card borders and recessed inputs.
+  final Color border;
 
-  /// Card fill gradient stops (cool tint) and the three depth cues.
-  final Color tintTop, tintMid, tintBottom;
-  final Color border, specular, bottomShade;
-  final Color shadowDeep, shadowTight;
-
-  /// Flat tint for plain `Card`s (no backdrop blur available there).
+  /// Flat card tint; translucent by default, fully opaque with
+  /// `reduceEffects` (theme card fill and [GlassCard] share it).
   final Color cardSurface;
 
-  /// App bar, drawer, dialog/sheet fills.
+  /// FAB lens: flat deep petrol fill, pale glyph tint, 1 px light-slate-teal
+  /// border ring.
+  final Color fabTop, fabIcon, fabBorder;
+
+  /// App bar, drawer, dialog/sheet fills (all solid).
   final Color appBarFill, drawerFill, drawerEdge, dialogFill, sheetFill;
 
   /// Recessed wells: trench (metrics/tables), chart plot area, input fields.
   final Color trench, chartWell, inputWell, inputBorder;
 
   /// Accents and financial outcome colours.
-  final Color accentBright, accentTint;
+  final Color accentBright;
   final Color positive, negative;
 
   /// Text hierarchy.
@@ -53,30 +37,26 @@ class GlassTokens extends ThemeExtension<GlassTokens> {
   final Color rowRule, headerRule, shelfFill, shelfRule;
 
   /// Chart painting tokens (line, area, zero baseline, stack trace, grid, axes).
-  final Color chartLine, chartArea, zeroBaseline, stackTrace, gridLine,
+  final Color chartLine,
+      chartArea,
+      zeroBaseline,
+      stackTrace,
+      gridLine,
       axisLabel;
 
   /// Modal scrim (dialogs/sheets).
   final Color scrim;
 
-  /// `Schatten / Transparenz reduzieren`: blur off, flat surfaces, static.
+  /// `Transparenz reduzieren`: fully opaque surfaces.
   final bool reduceEffects;
 
   const GlassTokens({
     required this.canvasTop,
-    required this.canvasBottom,
-    required this.glowTeal,
-    required this.glowDeep,
-    required this.glowCyan,
-    required this.tintTop,
-    required this.tintMid,
-    required this.tintBottom,
     required this.border,
-    required this.specular,
-    required this.bottomShade,
-    required this.shadowDeep,
-    required this.shadowTight,
     required this.cardSurface,
+    required this.fabTop,
+    required this.fabIcon,
+    required this.fabBorder,
     required this.appBarFill,
     required this.drawerFill,
     required this.drawerEdge,
@@ -87,7 +67,6 @@ class GlassTokens extends ThemeExtension<GlassTokens> {
     required this.inputWell,
     required this.inputBorder,
     required this.accentBright,
-    required this.accentTint,
     required this.positive,
     required this.negative,
     required this.textPrimary,
@@ -107,35 +86,26 @@ class GlassTokens extends ThemeExtension<GlassTokens> {
     required this.reduceEffects,
   });
 
-  /// Dark "Tiefsee" — the default glass palette (CONVERGED §3).
+  /// Dark "Tiefsee" — the default palette. Card tint composites over the
+  /// canvas to a dark slate-teal (~#122a37) at .9 alpha.
   factory GlassTokens.dark({bool reduceEffects = false}) => GlassTokens(
     canvasTop: const Color(0xff081722),
-    canvasBottom: const Color(0xff0c2836),
-    glowTeal: const Color(0xff0e5a6e).withValues(alpha: .20),
-    glowDeep: const Color(0xff123b4a).withValues(alpha: .16),
-    glowCyan: const Color(0xff1e6e86).withValues(alpha: .10),
-    tintTop: const Color(0xffcfe9f2).withValues(alpha: .13),
-    tintMid: const Color(0xffcfe9f2).withValues(alpha: .06),
-    tintBottom: const Color(0xffcfe9f2).withValues(alpha: .04),
-    border: const Color(0xffe8f6fb).withValues(alpha: .14),
-    specular: Colors.white.withValues(alpha: .30),
-    bottomShade: const Color(0xff00090e).withValues(alpha: .30),
-    shadowDeep: const Color(0xff00090e).withValues(alpha: .45),
-    shadowTight: const Color(0xff00090e).withValues(alpha: .30),
-    cardSurface: const Color(0xffcfe9f2).withValues(alpha: .10),
-    appBarFill: const Color(0xff081722)
-        .withValues(alpha: reduceEffects ? .85 : .78),
-    drawerFill: const Color(0xff081722)
-        .withValues(alpha: reduceEffects ? .95 : .92),
-    drawerEdge: const Color(0xffe8f6fb).withValues(alpha: .10),
-    dialogFill: const Color(0xffcfe9f2).withValues(alpha: .16),
-    sheetFill: const Color(0xffcfe9f2).withValues(alpha: .16),
-    trench: const Color(0xff04101a).withValues(alpha: .35),
-    chartWell: const Color(0xff04101a).withValues(alpha: .45),
-    inputWell: const Color(0xff04101a).withValues(alpha: .35),
-    inputBorder: const Color(0xffe8f6fb).withValues(alpha: .12),
+    border: const Color(0xff2a4856),
+    cardSurface: const Color(0xff132c39)
+        .withValues(alpha: reduceEffects ? 1 : .9),
+    fabTop: const Color(0xff155365),
+    fabIcon: const Color(0xffdcf5ec),
+    fabBorder: const Color(0xff4a7887),
+    appBarFill: const Color(0xff081722),
+    drawerFill: const Color(0xff0e222e),
+    drawerEdge: const Color(0xff24404c),
+    dialogFill: const Color(0xff113c4a),
+    sheetFill: const Color(0xff113c4a),
+    trench: const Color(0xff05131c),
+    chartWell: const Color(0xff04101a),
+    inputWell: const Color(0xff05131c),
+    inputBorder: const Color(0xff26424e),
     accentBright: const Color(0xff8fd8ee),
-    accentTint: const Color(0xff49afd0).withValues(alpha: .16),
     positive: const Color(0xff2ed573),
     negative: const Color(0xffef5f6b),
     textPrimary: const Color(0xffeaf6fa),
@@ -147,44 +117,34 @@ class GlassTokens extends ThemeExtension<GlassTokens> {
     shelfRule: const Color(0xff49afd0).withValues(alpha: .30),
     chartLine: const Color(0xffeaf6fa),
     chartArea: const Color(0xff49afd0).withValues(alpha: .22),
-    zeroBaseline: const Color(0xff8fd8ee).withValues(alpha: .50),
+    zeroBaseline: const Color(0xff8fd8ee).withValues(alpha: .60),
     stackTrace: const Color(0xff8fd8ee),
-    gridLine: const Color(0xffe8f6fb).withValues(alpha: .06),
-    axisLabel: const Color(0xff6e93a2),
+    gridLine: const Color(0xffe8f6fb).withValues(alpha: .10),
+    axisLabel: const Color(0xff8faebc),
     scrim: const Color(0xff020a0f).withValues(alpha: .55),
     reduceEffects: reduceEffects,
   );
 
-  /// Light "Seichtes Wasser" — the same grammar inverted (CONVERGED §3).
+  /// Light "Seichtes Wasser" — the same grammar on a near-white canvas.
   factory GlassTokens.light({bool reduceEffects = false}) => GlassTokens(
     canvasTop: const Color(0xffeaf3f6),
-    canvasBottom: const Color(0xfff5f9fb),
-    glowTeal: const Color(0xff0e5a6e).withValues(alpha: .08),
-    glowDeep: const Color(0xff123b4a).withValues(alpha: .08),
-    glowCyan: const Color(0xff1e6e86).withValues(alpha: .08),
-    tintTop: Colors.white.withValues(alpha: .55),
-    tintMid: Colors.white.withValues(alpha: .48),
-    tintBottom: Colors.white.withValues(alpha: .42),
-    border: Colors.white.withValues(alpha: .65),
-    specular: Colors.white.withValues(alpha: .40),
-    bottomShade: const Color(0xff123b4a).withValues(alpha: .12),
-    shadowDeep: const Color(0xff123b4a).withValues(alpha: .06),
-    shadowTight: const Color(0xff123b4a).withValues(alpha: .10),
-    cardSurface: Colors.white.withValues(alpha: .55),
-    appBarFill: const Color(0xffeaf3f6)
-        .withValues(alpha: reduceEffects ? .90 : .80),
-    drawerFill: Colors.white.withValues(alpha: reduceEffects ? .95 : .90),
-    drawerEdge: const Color(0xff9fc2ce).withValues(alpha: .25),
-    dialogFill: Colors.white.withValues(alpha: .55),
-    sheetFill: Colors.white.withValues(alpha: .55),
-    trench: Colors.white.withValues(alpha: .50),
-    chartWell: Colors.white.withValues(alpha: .50),
-    inputWell: Colors.white.withValues(alpha: .50),
-    inputBorder: const Color(0xff9fc2ce).withValues(alpha: .35),
+    border: const Color(0xffd0dfe5),
+    cardSurface: Colors.white.withValues(alpha: reduceEffects ? 1 : .9),
+    fabTop: const Color(0xff155365),
+    fabIcon: const Color(0xffeefaf5),
+    fabBorder: const Color(0xff7fa3b0),
+    appBarFill: const Color(0xffeaf3f6),
+    drawerFill: const Color(0xfff4f9fb),
+    drawerEdge: const Color(0xffc9d8de),
+    dialogFill: const Color(0xfff7fbfd),
+    sheetFill: const Color(0xfff7fbfd),
+    trench: const Color(0xffe2ecf0),
+    chartWell: const Color(0xffdce7ec),
+    inputWell: const Color(0xffe2ecf0),
+    inputBorder: const Color(0xffc3d4da),
     accentBright: const Color(0xff2e7fa0),
-    accentTint: const Color(0xff2e7fa0).withValues(alpha: .12),
-    positive: const Color(0xff1e9e5a),
-    negative: const Color(0xffc94553),
+    positive: const Color(0xff08713f),
+    negative: const Color(0xffb02539),
     textPrimary: const Color(0xff0f2530),
     textSecondary: const Color(0xff4a6673),
     textTertiary: const Color(0xff5f7684),
@@ -194,10 +154,10 @@ class GlassTokens extends ThemeExtension<GlassTokens> {
     shelfRule: const Color(0xff2e7fa0).withValues(alpha: .35),
     chartLine: const Color(0xff1d5e78),
     chartArea: const Color(0xff2e7fa0).withValues(alpha: .18),
-    zeroBaseline: const Color(0xff2e7fa0).withValues(alpha: .55),
+    zeroBaseline: const Color(0xff2e7fa0).withValues(alpha: .62),
     stackTrace: const Color(0xff2e7fa0),
-    gridLine: const Color(0xff0a1219).withValues(alpha: .06),
-    axisLabel: const Color(0xff5f7684),
+    gridLine: const Color(0xff0a1219).withValues(alpha: .10),
+    axisLabel: const Color(0xff4a6673),
     scrim: const Color(0xff123b4a).withValues(alpha: .30),
     reduceEffects: reduceEffects,
   );
@@ -205,19 +165,11 @@ class GlassTokens extends ThemeExtension<GlassTokens> {
   @override
   GlassTokens copyWith({
     Color? canvasTop,
-    Color? canvasBottom,
-    Color? glowTeal,
-    Color? glowDeep,
-    Color? glowCyan,
-    Color? tintTop,
-    Color? tintMid,
-    Color? tintBottom,
     Color? border,
-    Color? specular,
-    Color? bottomShade,
-    Color? shadowDeep,
-    Color? shadowTight,
     Color? cardSurface,
+    Color? fabTop,
+    Color? fabIcon,
+    Color? fabBorder,
     Color? appBarFill,
     Color? drawerFill,
     Color? drawerEdge,
@@ -228,7 +180,6 @@ class GlassTokens extends ThemeExtension<GlassTokens> {
     Color? inputWell,
     Color? inputBorder,
     Color? accentBright,
-    Color? accentTint,
     Color? positive,
     Color? negative,
     Color? textPrimary,
@@ -248,19 +199,11 @@ class GlassTokens extends ThemeExtension<GlassTokens> {
     bool? reduceEffects,
   }) => GlassTokens(
     canvasTop: canvasTop ?? this.canvasTop,
-    canvasBottom: canvasBottom ?? this.canvasBottom,
-    glowTeal: glowTeal ?? this.glowTeal,
-    glowDeep: glowDeep ?? this.glowDeep,
-    glowCyan: glowCyan ?? this.glowCyan,
-    tintTop: tintTop ?? this.tintTop,
-    tintMid: tintMid ?? this.tintMid,
-    tintBottom: tintBottom ?? this.tintBottom,
     border: border ?? this.border,
-    specular: specular ?? this.specular,
-    bottomShade: bottomShade ?? this.bottomShade,
-    shadowDeep: shadowDeep ?? this.shadowDeep,
-    shadowTight: shadowTight ?? this.shadowTight,
     cardSurface: cardSurface ?? this.cardSurface,
+    fabTop: fabTop ?? this.fabTop,
+    fabIcon: fabIcon ?? this.fabIcon,
+    fabBorder: fabBorder ?? this.fabBorder,
     appBarFill: appBarFill ?? this.appBarFill,
     drawerFill: drawerFill ?? this.drawerFill,
     drawerEdge: drawerEdge ?? this.drawerEdge,
@@ -271,7 +214,6 @@ class GlassTokens extends ThemeExtension<GlassTokens> {
     inputWell: inputWell ?? this.inputWell,
     inputBorder: inputBorder ?? this.inputBorder,
     accentBright: accentBright ?? this.accentBright,
-    accentTint: accentTint ?? this.accentTint,
     positive: positive ?? this.positive,
     negative: negative ?? this.negative,
     textPrimary: textPrimary ?? this.textPrimary,
@@ -296,19 +238,11 @@ class GlassTokens extends ThemeExtension<GlassTokens> {
     if (other == null) return this;
     return GlassTokens(
       canvasTop: Color.lerp(canvasTop, other.canvasTop, t)!,
-      canvasBottom: Color.lerp(canvasBottom, other.canvasBottom, t)!,
-      glowTeal: Color.lerp(glowTeal, other.glowTeal, t)!,
-      glowDeep: Color.lerp(glowDeep, other.glowDeep, t)!,
-      glowCyan: Color.lerp(glowCyan, other.glowCyan, t)!,
-      tintTop: Color.lerp(tintTop, other.tintTop, t)!,
-      tintMid: Color.lerp(tintMid, other.tintMid, t)!,
-      tintBottom: Color.lerp(tintBottom, other.tintBottom, t)!,
       border: Color.lerp(border, other.border, t)!,
-      specular: Color.lerp(specular, other.specular, t)!,
-      bottomShade: Color.lerp(bottomShade, other.bottomShade, t)!,
-      shadowDeep: Color.lerp(shadowDeep, other.shadowDeep, t)!,
-      shadowTight: Color.lerp(shadowTight, other.shadowTight, t)!,
       cardSurface: Color.lerp(cardSurface, other.cardSurface, t)!,
+      fabTop: Color.lerp(fabTop, other.fabTop, t)!,
+      fabIcon: Color.lerp(fabIcon, other.fabIcon, t)!,
+      fabBorder: Color.lerp(fabBorder, other.fabBorder, t)!,
       appBarFill: Color.lerp(appBarFill, other.appBarFill, t)!,
       drawerFill: Color.lerp(drawerFill, other.drawerFill, t)!,
       drawerEdge: Color.lerp(drawerEdge, other.drawerEdge, t)!,
@@ -319,7 +253,6 @@ class GlassTokens extends ThemeExtension<GlassTokens> {
       inputWell: Color.lerp(inputWell, other.inputWell, t)!,
       inputBorder: Color.lerp(inputBorder, other.inputBorder, t)!,
       accentBright: Color.lerp(accentBright, other.accentBright, t)!,
-      accentTint: Color.lerp(accentTint, other.accentTint, t)!,
       positive: Color.lerp(positive, other.positive, t)!,
       negative: Color.lerp(negative, other.negative, t)!,
       textPrimary: Color.lerp(textPrimary, other.textPrimary, t)!,
@@ -341,170 +274,40 @@ class GlassTokens extends ThemeExtension<GlassTokens> {
   }
 }
 
-/// Frosted-glass surface: bounded [BackdropFilter] blur underneath a
-/// translucent cool-tint fill, a 1 px hairline border, the bright top specular
-/// edge + bottom inner shade and the signature deep/tight shadow pair.
-///
-/// With `Schatten / Transparenz reduzieren` the blur is replaced by a flat
-/// tinted fill (CONVERGED §7); the layout stays identical.
-///
-/// Set [grouped] for repeated cards inside a [BackdropGroup] so the engine
-/// performs the backdrop capture once for the whole list instead of per card.
+/// Flat card: solid slate-teal tint, one fine muted hairline, 9 px radius, no
+/// shadow. The tint is translucent over the canvas by default and fully
+/// opaque with `reduceEffects` (token-level, no widget branching).
 class GlassCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry margin;
   final double radius;
-  final bool grouped;
   const GlassCard({
     super.key,
     required this.child,
     this.margin = const EdgeInsets.only(bottom: 12),
-    this.radius = 10,
-    this.grouped = false,
+    this.radius = 9,
   });
 
   @override
   Widget build(BuildContext context) {
     final t = tokensOf(context)!;
-    final borderRadius = BorderRadius.circular(radius);
-    return Container(
-      margin: margin,
-      decoration: BoxDecoration(
-        borderRadius: borderRadius,
-        border: Border.all(color: t.border, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: t.shadowDeep,
-            blurRadius: 24,
-            offset: const Offset(0, 10),
-          ),
-          BoxShadow(
-            color: t.shadowTight,
-            blurRadius: 6,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: borderRadius,
-        child: t.reduceEffects
-            ? _fill(t, child)
-            : (grouped
-                  ? BackdropFilter.grouped(
-                      filterConfig: _frost,
-                      child: _fill(t, child),
-                    )
-                  : BackdropFilter(
-                      filterConfig: _frost,
-                      child: _fill(t, child),
-                    )),
+    return Padding(
+      padding: margin,
+      child: Material(
+        color: t.cardSurface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(radius),
+          side: BorderSide(color: t.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: child,
       ),
     );
   }
-
-  /// Bounded blur: samples are replaced by transparent black outside the
-  /// widget's own bounds, which prevents colour bleeding from neighbouring
-  /// content into the frosted area (iOS-style frosted glass).
-  static const ImageFilterConfig _frost = ImageFilterConfig.blur(
-    sigmaX: 16,
-    sigmaY: 16,
-    bounded: true,
-  );
-
-  /// Cool-tint fill with the two inset depth cues: a bright specular line
-  /// along the top edge and a deep shade along the bottom edge.
-  Widget _fill(GlassTokens t, Widget child) => DecoratedBox(
-    decoration: BoxDecoration(
-      gradient: LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [t.tintTop, t.tintMid, t.tintBottom],
-      ),
-      border: Border(
-        top: BorderSide(color: t.specular, width: 1),
-        bottom: BorderSide(color: t.bottomShade, width: 1),
-      ),
-    ),
-    child: child,
-  );
 }
 
-/// Glass treatment for the app bar: flat near-opaque canvas tint, top sheen
-/// and a hairline bottom edge. Intended for `AppBar.flexibleSpace` (the bar
-/// stretches it to the full bar size). No backdrop blur: the device-review
-/// pass measured a saturated seam along a bounded blur's bottom edge on every
-/// page, and the near-opaque fill makes the frost invisible anyway. The bar
-/// background itself carries the same flat tint in the glass theme so the
-/// whole bar (including the tab row) stays tinted.
-class GlassAppBarSheen extends StatelessWidget {
-  const GlassAppBarSheen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final t = tokensOf(context);
-    if (t == null) return const SizedBox.shrink();
-    final panel = Container(
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: t.headerRule)),
-      ),
-      child: t.reduceEffects
-          ? const SizedBox.expand()
-          : DecoratedBox(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0x1aFFFFFF), Color(0x00FFFFFF)],
-                  stops: [0, .4],
-                ),
-              ),
-              child: const SizedBox.expand(),
-            ),
-    );
-    // No backdrop blur here on purpose: the device-review pass measured a
-    // saturated seam along the blur region's bottom edge (app bar/body
-    // boundary) on every page. The bar fill is near-opaque (0.78) anyway, so
-    // the flat tint + hairline + sheen carry the treatment without the blur.
-    return panel;
-  }
-}
-
-/// The single ambient glow field behind the page content: one cyan/teal hue
-/// family, STATIC (no drift), alpha capped at 0.20 (CONVERGED §3/§6). Wrapped
-/// in a [RepaintBoundary] because it never repaints.
-class GlassGlow extends StatelessWidget {
-  const GlassGlow({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final t = tokensOf(context);
-    if (t == null) return const SizedBox.shrink();
-    return RepaintBoundary(
-      child: Stack(
-        children: [
-          Positioned(left: -70, top: 24, child: _glow(t.glowTeal, 280)),
-          Positioned(right: -90, bottom: -60, child: _glow(t.glowDeep, 320)),
-          Positioned(right: -40, top: 320, child: _glow(t.glowCyan, 240)),
-        ],
-      ),
-    );
-  }
-
-  Widget _glow(Color color, double size) => Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(
-      shape: BoxShape.circle,
-      gradient: RadialGradient(
-        colors: [color, color.withValues(alpha: 0)],
-      ),
-    ),
-  );
-}
-
-/// Recessed "trench" well: a darker inset panel that separates stored data
-/// (metric grids, tables, chart plots) from the chrome around it
-/// (CONVERGED §5/§8). [chart] uses the deeper chart-well alpha.
+/// Recessed well: a subtly darker neutral panel that separates stored data
+/// (metric grids, tables, chart plots) from the chrome around it.
 class GlassWell extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -524,15 +327,16 @@ class GlassWell extends StatelessWidget {
       padding: padding,
       decoration: BoxDecoration(
         color: chart ? t.chartWell : t.trench,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(5),
       ),
       child: child,
     );
   }
 }
 
-/// Glass drawer panel: bounded frost, darker-than-cards fill ("below the
-/// waterline") and a right-edge hairline. The scrim carries the depth.
+/// Solid drawer panel ("below the waterline") with the right-edge hairline.
+/// The transparent [Material] above the fill keeps ListTile ink splashes on
+/// top of it, so press feedback stays visible.
 class GlassDrawerPanel extends StatelessWidget {
   final Widget child;
   const GlassDrawerPanel({super.key, required this.child});
@@ -541,115 +345,67 @@ class GlassDrawerPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = tokensOf(context);
     if (t == null) return child;
-    final panel = Container(
+    return DecoratedBox(
       decoration: BoxDecoration(
         color: t.drawerFill,
         border: Border(right: BorderSide(color: t.drawerEdge)),
       ),
-      child: child,
-    );
-    if (t.reduceEffects) return panel;
-    return BackdropFilter(
-      filterConfig: ImageFilterConfig.blur(
-        sigmaX: 28,
-        sigmaY: 28,
-        bounded: true,
-      ),
-      child: panel,
+      child: Material(type: MaterialType.transparency, child: child),
     );
   }
 }
 
-/// The only solid surface: a solid accent FAB with a white top sheen and a
-/// muted cyan glow shadow (CONVERGED §5, toned down per owner review). Press
-/// feedback scales to 0.94. Without the glass design this is the plain theme
-/// [FloatingActionButton], pixel-identical to today.
+/// The primary action: a flat 54 px rounded-square FAB — solid deep petrol
+/// fill, one understated 1 px light-slate-teal border ring, pale glyph at 28.
+/// Standard [FloatingActionButton] ink, semantics and press handling;
+/// [tooltip] is exposed to screen readers. Without the glass design this is
+/// the plain theme [FloatingActionButton], pixel-identical to today.
 class GlassFab extends StatelessWidget {
   final VoidCallback? onPressed;
   final Widget child;
-  const GlassFab({super.key, required this.onPressed, required this.child});
+  final String? tooltip;
+  const GlassFab({
+    super.key,
+    required this.onPressed,
+    required this.child,
+    this.tooltip,
+  });
 
   @override
   Widget build(BuildContext context) {
     final t = tokensOf(context);
     if (t == null) {
-      return FloatingActionButton(onPressed: onPressed, child: child);
+      return FloatingActionButton(
+        onPressed: onPressed,
+        tooltip: tooltip,
+        child: child,
+      );
     }
-    return _GlassFabBody(tokens: t, onPressed: onPressed, child: child);
-  }
-}
-
-class _GlassFabBody extends StatefulWidget {
-  final GlassTokens tokens;
-  final VoidCallback? onPressed;
-  final Widget child;
-  const _GlassFabBody({
-    required this.tokens,
-    required this.onPressed,
-    required this.child,
-  });
-
-  @override
-  State<_GlassFabBody> createState() => _GlassFabBodyState();
-}
-
-class _GlassFabBodyState extends State<_GlassFabBody> {
-  bool _pressed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTapDown: widget.onPressed == null
-          ? null
-          : (_) => setState(() => _pressed = true),
-      onTapUp: (_) => setState(() => _pressed = false),
-      onTapCancel: () => setState(() => _pressed = false),
-      onTap: widget.onPressed,
-      child: AnimatedScale(
-        scale: _pressed ? .94 : 1,
-        duration: const Duration(milliseconds: 90),
-        curve: Curves.easeOut,
-        child: Container(
-          width: 56,
-          height: 56,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: glassAccent,
-            boxShadow: [
-              // Owner review: the FAB glow read too bright — halved alpha and
-              // a tighter blur keep the "solid surface" cue without the halo.
-              BoxShadow(
-                color: glassAccent.withValues(alpha: _pressed ? .30 : .16),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: ClipOval(
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0x33FFFFFF), Color(0x00FFFFFF)],
-                  stops: [0, .45],
-                ),
-              ),
-              child: IconTheme(
-                data: const IconThemeData(color: Colors.white),
-                child: Center(child: widget.child),
-              ),
-            ),
-          ),
+    return SizedBox.square(
+      dimension: 54,
+      child: FloatingActionButton(
+        onPressed: onPressed,
+        tooltip: tooltip,
+        highlightElevation: 0,
+        hoverElevation: 0,
+        focusElevation: 0,
+        disabledElevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: t.fabBorder),
+        ),
+        child: IconTheme(
+          data: IconThemeData(size: 28, color: t.fabIcon),
+          child: child,
         ),
       ),
     );
   }
 }
 
-/// Frosted [GlassCard] when the glass design is active, otherwise the previous
-/// opaque [Card] with the same margin — for screens outside `main.dart`
-/// (settings, import history, player stats) that build plain cards.
+/// [GlassCard] when the glass design is active, otherwise the previous opaque
+/// [Card] with the same margin — for screens outside `main.dart` (settings,
+/// import history, player stats) that build plain cards.
 Widget glassSurface(
   BuildContext context, {
   required Widget child,

@@ -6,6 +6,8 @@ import 'package:intl/intl.dart' hide TextDirection;
 
 import 'domain.dart';
 import 'glass.dart';
+import 'glass_live.dart';
+import 'glass_navigation.dart';
 import 'reports.dart';
 import 'repository.dart';
 import 'entry_form.dart';
@@ -95,9 +97,7 @@ class _LedgerAppState extends State<LedgerApp> with WidgetsBindingObserver {
     supportedLocales: const [Locale('de')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     theme: appTheme(prefs),
-    // The glass toggle flips surfaces instantly (CONVERGED §6: no motion on
-    // theme/design switches); animated theme lerp would otherwise leave the
-    // prefs-driven glass widgets one frame ahead of the theme tokens.
+    // Switch the theme and layout together when the design changes.
     themeAnimationStyle: AnimationStyle.noAnimation,
     builder: (context, child) => MediaQuery(
       data: MediaQuery.of(context).copyWith(
@@ -143,21 +143,15 @@ class _LedgerAppState extends State<LedgerApp> with WidgetsBindingObserver {
   );
 }
 
-/// Builds the app theme. Keeps the current navy/teal look by default; the
-/// reversible Tiefsee Glass design (`prefs['glass']`) registers the
-/// [GlassTokens] extension and retints surfaces so the frosted glass blends
-/// with the background. Purely visual — no data or workflow impact. When the
-/// toggle is off, the theme is returned unchanged (pixel-identical).
+/// Keep the original preference key so an explicit Classic choice survives
+/// upgrades. New and unset installations use the flat design.
 ThemeData appTheme(Json prefs) {
   final light = prefs['theme'] == 'Hell';
   final brightness = light ? Brightness.light : Brightness.dark;
   final theme = ThemeData(
     brightness: brightness,
-    colorScheme:
-        ColorScheme.fromSeed(
-          seedColor: accent,
-          brightness: brightness,
-        ).copyWith(
+    colorScheme: ColorScheme.fromSeed(seedColor: accent, brightness: brightness)
+        .copyWith(
           primary: accent,
           secondary: tournamentColor,
           surface: light ? Colors.white : const Color(0xff0c2732),
@@ -213,17 +207,53 @@ ThemeData appTheme(Json prefs) {
     ),
     useMaterial3: true,
   );
-  if (prefs['glass'] != true) return theme;
-  final t = prefs['theme'] == 'Hell'
+  if (prefs['glass'] == false) return theme;
+  final t = light
       ? GlassTokens.light(reduceEffects: prefs['reduceEffects'] == true)
       : GlassTokens.dark(reduceEffects: prefs['reduceEffects'] == true);
+  final mint = light ? const Color(0xff126f60) : const Color(0xff8fe3cd);
+  final buttonShape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(7),
+  );
+  final dialogShape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(12),
+  );
   return theme.copyWith(
     extensions: {t},
+    colorScheme: theme.colorScheme.copyWith(
+      primary: mint,
+      surface: t.dialogFill,
+      onSurface: t.textPrimary,
+      onSurfaceVariant: t.textSecondary,
+      outline: t.fabBorder,
+      outlineVariant: t.border,
+    ),
+    dividerTheme: DividerThemeData(color: t.headerRule, thickness: 1),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: t.dialogFill,
+      contentTextStyle: TextStyle(color: t.textPrimary, fontSize: 14),
+      actionTextColor: mint,
+      elevation: 0,
+    ),
+    listTileTheme: ListTileThemeData(
+      iconColor: t.textSecondary,
+      titleTextStyle: TextStyle(
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+        color: t.textPrimary,
+      ),
+      subtitleTextStyle: TextStyle(fontSize: 13, color: t.textSecondary),
+    ),
     scaffoldBackgroundColor: t.canvasTop,
-    cardTheme: theme.cardTheme.copyWith(color: t.cardSurface),
+    cardTheme: theme.cardTheme.copyWith(
+      color: t.cardSurface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+    ),
     inputDecorationTheme: theme.inputDecorationTheme.copyWith(
       filled: true,
       fillColor: t.inputWell,
+      labelStyle: TextStyle(color: t.textSecondary, fontSize: 12),
+      floatingLabelStyle: TextStyle(color: mint, fontSize: 12),
       border: OutlineInputBorder(
         borderSide: BorderSide(color: t.inputBorder),
         borderRadius: const BorderRadius.all(Radius.circular(5)),
@@ -233,42 +263,98 @@ ThemeData appTheme(Json prefs) {
         borderRadius: const BorderRadius.all(Radius.circular(5)),
       ),
       focusedBorder: OutlineInputBorder(
-        borderSide: BorderSide(color: accent.withValues(alpha: .6)),
+        borderSide: BorderSide(color: mint.withValues(alpha: .7)),
         borderRadius: const BorderRadius.all(Radius.circular(5)),
       ),
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: t.dialogFill,
       barrierColor: t.scrim,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      elevation: 0,
+      titleTextStyle: TextStyle(
+        fontSize: 18,
+        fontWeight: FontWeight.w600,
+        color: t.textPrimary,
       ),
+      shape: dialogShape,
+    ),
+    datePickerTheme: DatePickerThemeData(
+      backgroundColor: t.dialogFill,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shape: dialogShape,
+      dividerColor: t.headerRule,
+    ),
+    timePickerTheme: TimePickerThemeData(
+      backgroundColor: t.dialogFill,
+      dialBackgroundColor: t.trench,
+      dialHandColor: mint,
+      elevation: 0,
+      shape: dialogShape,
+      hourMinuteShape: buttonShape,
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: t.sheetFill,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
       ),
     ),
-    drawerTheme: DrawerThemeData(scrimColor: t.scrim),
+    drawerTheme: DrawerThemeData(
+      scrimColor: t.scrim,
+      shape: const RoundedRectangleBorder(),
+      elevation: 0,
+    ),
     floatingActionButtonTheme: theme.floatingActionButtonTheme.copyWith(
-      elevation: 6,
+      backgroundColor: t.fabTop,
+      foregroundColor: t.fabIcon,
+      shape: buttonShape,
+      elevation: 0,
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: t.fabTop,
+        foregroundColor: t.fabIcon,
+        shape: buttonShape,
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        shape: buttonShape,
+        side: BorderSide(color: t.fabBorder),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(shape: buttonShape),
     ),
     tabBarTheme: theme.tabBarTheme.copyWith(
+      labelColor: mint,
+      indicatorColor: mint,
+      unselectedLabelColor: t.textSecondary,
       labelStyle: const TextStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.w500,
-        letterSpacing: 1.0,
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        letterSpacing: .3,
       ),
     ),
     appBarTheme: theme.appBarTheme.copyWith(
       backgroundColor: t.appBarFill,
-      titleTextStyle: const TextStyle(
-        fontSize: 17,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      shape: Border(bottom: BorderSide(color: t.headerRule)),
+      foregroundColor: t.textPrimary,
+      iconTheme: IconThemeData(color: t.textPrimary),
+      titleTextStyle: TextStyle(
+        color: t.textPrimary,
+        fontSize: 18,
         fontWeight: FontWeight.w600,
       ),
     ),
-    textTheme: _tabular(theme.textTheme),
+    textTheme: _tabular(
+      theme.textTheme.apply(
+        bodyColor: t.textPrimary,
+        displayColor: t.textPrimary,
+      ),
+    ),
   );
 }
 
@@ -320,6 +406,9 @@ class _LedgerHomeState extends State<LedgerHome> {
   List<PlayerRef> players = [];
   Json? live;
   int page = 0;
+  int initialTab = 0;
+  int manualRevision = 0;
+  ({int page, int tab})? sessionOrigin;
   EntryFilter filter = EntryFilter();
   String reportCurrency = 'EUR';
   String trendMetric = 'Gesamtergebnis', period = 'MAX', trendKind = 'Alle';
@@ -336,31 +425,25 @@ class _LedgerHomeState extends State<LedgerHome> {
     'Wartung',
   ];
   LedgerRepository get repo => widget.repo;
-  /// Liquid-Glass POC toggle (Settings → Benutzeroberfläche).
-  bool get glass => widget.prefs['glass'] == true;
+  bool get glass => tokensOf(context) != null;
+  bool get floatingAdd => widget.prefs['floatingButtons'] ?? !glass;
 
-  /// Surface wrapper: frosted [GlassCard] when the glass design is enabled,
-  /// otherwise the previous opaque [Card] with identical semantics.
   Widget surface({
     Key? key,
     bool semanticContainer = true,
     required Widget child,
   }) => glass
-      ? GlassCard(key: key, grouped: true, child: child)
-      : Card(
-          key: key,
-          semanticContainer: semanticContainer,
-          child: child,
-        );
+      ? GlassCard(key: key, child: child)
+      : Card(key: key, semanticContainer: semanticContainer, child: child);
   @override
   void initState() {
     super.initState();
-    page = [
-      'Home',
-      'Bankroll',
-      'Live Session',
-      'Players',
-    ].indexOf(widget.prefs['startup'] ?? 'Home');
+    page = switch (widget.prefs['startup']) {
+      'Bankroll' => 1,
+      'Live Session' => 2,
+      'Players' => 3,
+      _ => 0,
+    };
     refresh();
     timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && live != null) setState(() {});
@@ -430,16 +513,16 @@ class _LedgerHomeState extends State<LedgerHome> {
   String number(num n) => NumberFormat('0.##', 'de_DE').format(n);
   String date(DateTime d) =>
       DateFormat(widget.prefs['dateFormat'] ?? 'dd.MM.yyyy', 'de').format(d);
+
+  Color? outcomeColor(num? n) {
+    if (n == null || n == 0) return null;
+    final t = tokensOf(context);
+    return n < 0 ? (t?.negative ?? negative) : (t?.positive ?? positive);
+  }
+
   Widget value(num n, {bool cash = true}) => Text(
     cash ? money(n) : number(n),
-    style: TextStyle(
-      color: n < 0
-          ? negative
-          : n > 0
-          ? positive
-          : null,
-      fontWeight: FontWeight.w600,
-    ),
+    style: TextStyle(color: outcomeColor(n), fontWeight: FontWeight.w600),
   );
   Future<void> guarded(Future<void> Function() action) async {
     try {
@@ -488,7 +571,7 @@ class _LedgerHomeState extends State<LedgerHome> {
         ),
       ) ??
       false;
-  Future<void> form({Entry? entry, bool startLive = false}) async {
+  Future<void> editEntry(Entry entry) async {
     await Navigator.push(
       context,
       MaterialPageRoute(
@@ -498,7 +581,6 @@ class _LedgerHomeState extends State<LedgerHome> {
           locations: locations,
           games: games,
           entry: entry,
-          live: startLive,
           onManageGames: gameManagement,
           prefs: widget.prefs,
           players: players,
@@ -508,76 +590,70 @@ class _LedgerHomeState extends State<LedgerHome> {
     await refresh();
   }
 
-  Future<void> addSheet() => showModalBottomSheet<void>(
-    context: context,
-    builder: (c) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            leading: const Icon(Icons.edit_outlined),
-            title: const Text('Session eintragen'),
-            onTap: () {
-              Navigator.pop(c);
-              form();
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.play_arrow),
-            title: const Text('Live Session starten'),
-            onTap: () {
-              Navigator.pop(c);
-              setState(() => page = 2);
-            },
-          ),
-        ],
-      ),
-    ),
-  );
+  // Use the same session page as the drawer. Back from a shortcut restores
+  // the originating Bankroll tab, not just the first tab of that page.
+  void openSessions({int fromTab = 0, bool manual = false}) {
+    if (page == 2) return;
+    setState(() {
+      sessionOrigin = (page: page, tab: fromTab);
+      page = 2;
+      initialTab = manual ? 1 : 0;
+    });
+  }
 
-  Widget card(
-    String title,
-    List<Widget> children, {
-    Widget? trailing,
-    Widget? titleLeading,
-  }) => surface(
-    semanticContainer: false,
-    child: Padding(
-      // Card padding 16 with glass (CONVERGED §4), 10 as today without.
-      padding: EdgeInsets.all(glass ? 16 : 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (title.isNotEmpty)
-            Row(
-              children: [
-                if (titleLeading != null) ...[
-                  titleLeading,
-                  const SizedBox(width: 8),
-                ],
-                Expanded(
-                  child: Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: glass ? 15 : 16,
-                      fontWeight: FontWeight.w600,
+  void closeSessions() {
+    final origin = sessionOrigin;
+    if (origin == null) return;
+    setState(() {
+      page = origin.page;
+      initialTab = origin.tab;
+      sessionOrigin = null;
+    });
+  }
+
+  Widget card(String title, List<Widget> children, {Widget? trailing}) =>
+      surface(
+        semanticContainer: false,
+        child: Padding(
+          // Card padding 16 with glass (CONVERGED §4), 10 as today without.
+          padding: EdgeInsets.all(glass ? 16 : 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (title.isNotEmpty)
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: glass ? 15 : 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
-                  ),
+                    ?trailing,
+                  ],
                 ),
-                ?trailing,
-              ],
-            ),
-          if (title.isNotEmpty) const SizedBox(height: 9),
-          ...children,
-        ],
-      ),
-    ),
-  );
+              if (title.isNotEmpty) const SizedBox(height: 9),
+              ...children,
+            ],
+          ),
+        ),
+      );
   Widget line(String label, Widget v) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 7),
     child: Row(
       children: [
-        Expanded(child: Text(label)),
+        Expanded(
+          child: Text(
+            label,
+            style: glass
+                ? TextStyle(color: tokensOf(context)?.textSecondary)
+                : null,
+          ),
+        ),
+        if (glass) const SizedBox(width: 8),
         v,
       ],
     ),
@@ -594,227 +670,295 @@ class _LedgerHomeState extends State<LedgerHome> {
   );
   Widget list(List<Widget> children) {
     final content = ListView(
-      // Glass spacing scale (CONVERGED §4): gutter 12, FAB clearance 96.
-      padding: EdgeInsets.fromLTRB(glass ? 12 : 10, 16, glass ? 12 : 10, glass ? 96 : 90),
+      padding: glass
+          ? EdgeInsets.fromLTRB(
+              12,
+              16,
+              12,
+              floatingAdd && page != 2
+                  ? 96
+                  : 12 + MediaQuery.paddingOf(context).bottom,
+            )
+          : const EdgeInsets.fromLTRB(10, 16, 10, 90),
       children: children,
     );
-    if (!glass) {
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: widget.prefs['theme'] == 'Hell'
-                ? [const Color(0xffe4f1f4), const Color(0xfff5f8fa)]
-                : [const Color(0xff153f50), const Color(0xff1c5367)],
-          ),
-        ),
-        child: content,
-      );
-    }
-    final t = tokensOf(context)!;
+    if (glass) return content;
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [t.canvasTop, t.canvasBottom],
+          colors: widget.prefs['theme'] == 'Hell'
+              ? [const Color(0xffe4f1f4), const Color(0xfff5f8fa)]
+              : [const Color(0xff153f50), const Color(0xff1c5367)],
         ),
       ),
-      child: Stack(
-        children: [
-          // The single static cyan/teal ambient field gives the frosted cards
-          // something coloured to bend; the shared BackdropGroup keeps the
-          // repeated card blurs cheap (CONVERGED §6 — static variant).
-          const Positioned.fill(child: IgnorePointer(child: GlassGlow())),
-          BackdropGroup(child: content),
-        ],
-      ),
+      child: content,
     );
   }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => DefaultTabController(
+    key: ValueKey(page),
+    initialIndex: initialTab,
+    length: page == 1
+        ? tabs.length
+        : page == 2
+        ? 2
+        : 1,
+    child: Builder(builder: pageScaffold),
+  );
+
+  Widget pageScaffold(BuildContext context) {
+    final controller = DefaultTabController.of(context);
+    final t = tokensOf(context);
+    final addLabel = page == 3 ? 'Spieler erstellen' : 'Eintrag hinzufügen';
+    final VoidCallback add = page == 3
+        ? () => playerDialog()
+        : () => openSessions(fromTab: controller.index);
     final currencies = bankrolls
         .map((b) => b['currency'].toString())
         .toSet()
         .toList();
-    return DefaultTabController(
-      length: page == 1 ? tabs.length : page == 2 ? 2 : 1,
-      child: Scaffold(
-        appBar: AppBar(
-          flexibleSpace: glass ? const GlassAppBarSheen() : null,
-          title: Text(
-            page == 0
-                ? 'Hallo!'
-                : page == 1
-                ? 'Bankroll'
-                : page == 2
-                ? 'Live Session'
-                : 'Players',
-          ),
-          actions: [
-            if (page == 1)
-              IconButton(
-                tooltip: 'Bankroll Filter',
-                onPressed: filters,
-                icon: Icon(Icons.tune, color: filter.active ? accent : null),
-              ),
-            // With floating buttons disabled the FAB disappears; keep an
-            // alternate add-entry path reachable.
-            if (widget.prefs['floatingButtons'] == false && page != 2)
-              IconButton(
-                key: const ValueKey('appbar-add'),
-                tooltip: page == 3 ? 'Spieler erstellen' : 'Eintrag hinzufügen',
-                onPressed: page == 3 ? () => playerDialog() : addSheet,
-                icon: const Icon(Icons.add),
-              ),
-            if (page == 0)
-              IconButton(
-                tooltip: 'Mitteilungen',
-                onPressed: () => info(
-                  'Mitteilungen',
-                  'Es gibt keinen Mitteilungs-Feed. Lokale Pausen-Erinnerungen für laufende Sessions können in Settings unter „Benachrichtigungen“ aktiviert und im Live-Modus während einer Pause gesetzt werden.',
+    return Scaffold(
+      appBar: AppBar(
+        title: page == 2
+            ? AnimatedBuilder(
+                animation: controller,
+                builder: (_, _) => Text(
+                  controller.index == 1
+                      ? 'Eintrag hinzufügen'
+                      : live == null
+                      ? 'Neue Session'
+                      : 'Live Session',
                 ),
-                icon: const Icon(Icons.notifications_none),
+              )
+            : Text(
+                page == 0
+                    ? (glass ? 'Home' : 'Hallo!')
+                    : page == 1
+                    ? 'Bankroll'
+                    : 'Players',
               ),
-          ],
-          bottom: page == 1
-              ? TabBar(
-                  isScrollable: true,
-                  tabAlignment: TabAlignment.start,
-                  tabs: tabs.map((t) => Tab(text: t.toUpperCase())).toList(),
-                )
-              : page == 2
-              ? const TabBar(
-                  tabs: [
-                    Tab(text: 'Neue Session starten'),
-                    Tab(text: 'Restart'),
-                  ],
-                )
-              : null,
-        ),
-        drawer: Builder(
-          builder: (drawerContext) {
-            final t = tokensOf(drawerContext);
-            final items = _drawerItems(drawerContext);
-            return Drawer(
-              width: MediaQuery.sizeOf(drawerContext).width * .65,
-              backgroundColor: t == null
-                  ? const Color(0xff0c2732)
-                  : Colors.transparent,
-              child: SafeArea(
-                child: t == null ? items : GlassDrawerPanel(child: items),
+        actions: [
+          if (sessionOrigin != null)
+            IconButton(
+              tooltip: 'Zurück',
+              onPressed: closeSessions,
+              icon: const Icon(Icons.close),
+            ),
+          if (page == 1)
+            IconButton(
+              tooltip: 'Bankroll Filter',
+              onPressed: filters,
+              icon: Icon(
+                Icons.tune,
+                color: filter.active
+                    ? Theme.of(context).colorScheme.primary
+                    : null,
               ),
-            );
-          },
-        ),
-        body: page == 0
-            ? home()
-            : page == 1
-            ? Column(
-                children: [
-                  if (currencies.length > 1)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: DropdownButton<String>(
-                        value: reportCurrency,
-                        items: currencies
-                            .map(
-                              (c) => DropdownMenuItem(
-                                value: c,
-                                child: Text('Währung: $c'),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (v) => setState(() => reportCurrency = v!),
+            ),
+          if (page == 0)
+            IconButton(
+              tooltip: 'Mitteilungen',
+              onPressed: () => info(
+                'Mitteilungen',
+                'Es gibt keinen Mitteilungs-Feed. Lokale Pausen-Erinnerungen für laufende Sessions können in Settings unter „Benachrichtigungen“ aktiviert und im Live-Modus während einer Pause gesetzt werden.',
+              ),
+              icon: const Icon(Icons.notifications_none),
+            ),
+          if (!floatingAdd && page != 2)
+            Padding(
+              padding: EdgeInsets.only(right: glass ? 6 : 0),
+              child: IconButton(
+                key: const ValueKey('appbar-add'),
+                tooltip: addLabel,
+                onPressed: add,
+                icon: t == null
+                    ? const Icon(Icons.add)
+                    : DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: t.fabTop,
+                          border: Border.all(color: t.fabBorder),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(4),
+                          child: Icon(Icons.add, color: t.fabIcon),
+                        ),
                       ),
-                    ),
-                  Expanded(
-                    child: TabBarView(
-                      children: [
-                        overview(),
-                        sessions(),
-                        locationList(),
-                        diagrams(),
-                        trend(),
-                        staking(),
-                        maintenance(),
-                      ],
-                    ),
-                  ),
-                ],
+              ),
+            ),
+        ],
+        bottom: page == 1
+            ? TabBar(
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                tabs: tabs.map((t) => Tab(text: t.toUpperCase())).toList(),
               )
             : page == 2
-            ? TabBarView(
-                children: [
-                  liveScreen(),
-                  list([
-                    card('Restart', [
-                      const Text(
-                        'Neustart abgeschlossener Sessions gehört zu den späteren Funktionen. Eine neue Session kann jederzeit separat gestartet werden.',
-                      ),
-                    ]),
-                  ]),
+            ? const TabBar(
+                tabs: [
+                  Tab(text: 'Live'),
+                  Tab(text: 'Manuell'),
                 ],
               )
-            : playersScreen(),
-        floatingActionButton: Builder(
-          builder: (tabContext) {
-            final controller = DefaultTabController.of(tabContext);
-            return AnimatedBuilder(
-              animation: controller,
-              builder: (context, child) {
-                if (page == 1 && controller.index == 4) {
-                  return const SizedBox.shrink();
-                }
-                if (page == 3) {
-                  return widget.prefs['floatingButtons'] != false
-                      ? GlassFab(
-                          onPressed: () => playerDialog(),
-                          child: const Icon(Icons.add),
-                        )
-                      : const SizedBox.shrink();
-                }
-                return widget.prefs['floatingButtons'] != false && page != 2
-                    ? GlassFab(
-                        onPressed: addSheet,
-                        child: const Icon(Icons.add),
-                      )
-                    : const SizedBox.shrink();
-              },
-            );
-          },
-        ),
+            : null,
       ),
+      drawer: Builder(
+        builder: (drawerContext) {
+          final t = tokensOf(drawerContext);
+          final items = SafeArea(child: _drawerItems(drawerContext));
+          final width = MediaQuery.sizeOf(drawerContext).width;
+          return Drawer(
+            width: t == null ? width * .65 : (width * .82).clamp(0, 310.0),
+            clipBehavior: t == null ? null : Clip.antiAlias,
+            backgroundColor: t == null
+                ? const Color(0xff0c2732)
+                : Colors.transparent,
+            child: t == null ? items : GlassDrawerPanel(child: items),
+          );
+        },
+      ),
+      body: page == 0
+          ? home()
+          : page == 1
+          ? Column(
+              children: [
+                if (currencies.length > 1)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: DropdownButton<String>(
+                      value: reportCurrency,
+                      items: currencies
+                          .map(
+                            (c) => DropdownMenuItem(
+                              value: c,
+                              child: Text('Währung: $c'),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) => setState(() => reportCurrency = v!),
+                    ),
+                  ),
+                Expanded(
+                  child: TabBarView(
+                    children: [
+                      overview(),
+                      sessions(),
+                      locationList(),
+                      diagrams(),
+                      trend(),
+                      staking(),
+                      maintenance(),
+                    ],
+                  ),
+                ),
+              ],
+            )
+          : page == 2
+          ? Builder(
+              builder: (bodyContext) => PopScope<void>(
+                canPop: sessionOrigin == null,
+                onPopInvokedWithResult: (didPop, _) {
+                  if (didPop || sessionOrigin == null) return;
+                  final scaffold = Scaffold.of(bodyContext);
+                  if (scaffold.isDrawerOpen) {
+                    scaffold.closeDrawer();
+                  } else {
+                    closeSessions();
+                  }
+                },
+                child: TabBarView(
+                  children: [liveScreen(), manualScreen(context)],
+                ),
+              ),
+            )
+          : playersScreen(),
+      floatingActionButton: !floatingAdd || page == 2
+          ? null
+          : AnimatedBuilder(
+              animation: controller,
+              builder: (context, child) => page == 1 && controller.index == 4
+                  ? const SizedBox.shrink()
+                  : GlassFab(
+                      tooltip: addLabel,
+                      onPressed: add,
+                      child: const Icon(Icons.add),
+                    ),
+            ),
     );
   }
 
-  /// Drawer contents (placement unchanged). Glass: 48 px items, selected pill
-  /// `#49AFD0` @ 0.16 + 3 px left accent bar + bright text (CONVERGED §5).
   Widget _drawerItems(BuildContext context) {
-    final t = tokensOf(context);
+    void selectPage(int index) {
+      Navigator.pop(context);
+      if (index == page) {
+        if (index == 2) DefaultTabController.of(context).animateTo(0);
+        return;
+      }
+      setState(() {
+        page = index;
+        initialTab = 0;
+        sessionOrigin = null;
+      });
+    }
+
+    void manageGames() {
+      Navigator.pop(context);
+      gameManagement();
+    }
+
+    Future<void> settings() async {
+      Navigator.pop(context);
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) =>
+              SettingsScreen(repo: repo, onChanged: widget.onPreferences),
+        ),
+      );
+      await refresh();
+    }
+
+    void openAccount() {
+      Navigator.pop(context);
+      account();
+    }
+
+    void bugReport() {
+      Navigator.pop(context);
+      info(
+        'Bug Report',
+        'Beschreibe den Fehler, die Schritte und deine App-Version (Bankroll Tracker $appVersion). Es werden keine Daten oder Logs automatisch versendet. Projektkontakt: Besitzer dieses lokalen Projekts.',
+      );
+    }
+
+    if (tokensOf(context) != null) {
+      return GlassNavigation(
+        page: page,
+        onPage: selectPage,
+        onManageGames: manageGames,
+        onSettings: settings,
+        onAccount: openAccount,
+        onBugReport: bugReport,
+      );
+    }
     return Column(
       children: [
         const ListTile(
           title: Text(
             'Bankroll Tracker',
-            style: TextStyle(
-              letterSpacing: 1,
-              fontWeight: FontWeight.bold,
-            ),
+            style: TextStyle(letterSpacing: 1, fontWeight: FontWeight.bold),
           ),
           subtitle: Text('Dein Bankroll-Tracker. Deine Übersicht.'),
         ),
         const Divider(),
-        ...[
-          'Home',
-          'Bankroll',
-          'Live Session',
-          'Players',
-        ].asMap().entries.map((e) {
-          final selected = page == e.key;
-          final tile = ListTile(
-            selected: selected,
+        ...['Home', 'Bankroll', 'Live Session', 'Players'].asMap().entries.map((
+          e,
+        ) {
+          return ListTile(
+            selected: page == e.key,
             leading: Icon(
               [
                 Icons.home_outlined,
@@ -823,102 +967,46 @@ class _LedgerHomeState extends State<LedgerHome> {
                 Icons.people_outline,
               ][e.key],
             ),
-            title: Text(
-              e.value,
-              style: selected && t != null
-                  ? TextStyle(color: t.accentBright)
-                  : null,
-            ),
-            onTap: () {
-              Navigator.pop(context);
-              setState(() => page = e.key);
-            },
-          );
-          if (t == null) return tile;
-          return Container(
-            margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: selected ? t.accentTint : null,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 3,
-                  height: 24,
-                  margin: const EdgeInsets.only(left: 6, right: 6),
-                  color: selected ? glassAccent : Colors.transparent,
-                ),
-                Expanded(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 48),
-                    child: tile,
-                  ),
-                ),
-              ],
-            ),
+            title: Text(e.value),
+            onTap: () => selectPage(e.key),
           );
         }),
         ListTile(
           leading: const Icon(Icons.tune),
           title: const Text('Spiele verwalten'),
-          onTap: () {
-            Navigator.pop(context);
-            gameManagement();
-          },
+          onTap: manageGames,
         ),
         const Spacer(),
         ListTile(
           leading: const Icon(Icons.settings_outlined),
           title: const Text('Settings'),
-          onTap: () async {
-            Navigator.pop(context);
-            await Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => SettingsScreen(
-                  repo: repo,
-                  onChanged: widget.onPreferences,
-                ),
-              ),
-            );
-            await refresh();
-          },
+          onTap: settings,
         ),
         ListTile(
           leading: const Icon(Icons.person_outline),
           title: const Text('Account'),
-          onTap: () {
-            Navigator.pop(context);
-            account();
-          },
+          onTap: openAccount,
         ),
         ListTile(
           leading: const Icon(Icons.bug_report_outlined),
           title: const Text('Bug Report'),
-          onTap: () {
-            Navigator.pop(context);
-            info(
-              'Bug Report',
-              'Beschreibe den Fehler, die Schritte und deine App-Version (Bankroll Tracker $appVersion). Es werden keine Daten oder Logs automatisch versendet. Projektkontakt: Besitzer dieses lokalen Projekts.',
-            );
-          },
+          onTap: bugReport,
         ),
         const SizedBox(height: 12),
       ],
     );
   }
 
+  /// Classic dashboard's compact current/previous pair.
   Widget monthMetric(
     String current,
     String previous,
     String label, {
     (num, num)? outcomes,
   }) {
-    final t = tokensOf(context);
     return Expanded(
       child: Padding(
-        padding: EdgeInsets.symmetric(vertical: t != null ? 8 : 7, horizontal: 2),
+        padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 2),
         child: Column(
           children: [
             FittedBox(
@@ -928,44 +1016,22 @@ class _LedgerHomeState extends State<LedgerHome> {
                   children: [
                     TextSpan(
                       text: current,
-                      style: TextStyle(
-                        color: outcomes == null || outcomes.$1 == 0
-                            ? null
-                            : outcomes.$1 < 0
-                            ? (t?.negative ?? negative)
-                            : (t?.positive ?? positive),
-                        fontWeight: t != null ? FontWeight.w600 : null,
-                      ),
+                      style: TextStyle(color: outcomeColor(outcomes?.$1)),
                     ),
                     const TextSpan(text: '/'),
                     TextSpan(
                       text: previous,
-                      style: TextStyle(
-                        color: outcomes == null || outcomes.$2 == 0
-                            ? null
-                            : outcomes.$2 < 0
-                            ? (t?.negative ?? negative)
-                            : (t?.positive ?? positive),
-                        fontWeight: t != null ? FontWeight.w600 : null,
-                      ),
+                      style: TextStyle(color: outcomeColor(outcomes?.$2)),
                     ),
                   ],
                 ),
-                style: TextStyle(
-                  fontSize: t != null ? 14 : 13,
-                  fontWeight: t != null ? FontWeight.w600 : null,
-                ),
+                style: const TextStyle(fontSize: 13),
               ),
             ),
             const SizedBox(height: 3),
             Text(
               label,
-              style: TextStyle(
-                color: t?.textTertiary ?? const Color(0xff78a5b7),
-                fontSize: t != null ? 10 : 9,
-                letterSpacing: t != null ? 1.2 : null,
-                fontWeight: t != null ? FontWeight.w500 : null,
-              ),
+              style: const TextStyle(color: Color(0xff78a5b7), fontSize: 9),
             ),
           ],
         ),
@@ -973,42 +1039,166 @@ class _LedgerHomeState extends State<LedgerHome> {
     );
   }
 
-  /// Single-value metric cell for the Home 3-month trend (SPEC §5), styled
-  /// like monthMetric but without the current/previous pair.
-  Widget trendMetricCell(String value, String label, {num? outcome}) {
+  /// Month and year disambiguate the December/January boundary.
+  Widget monthComparisonTable(DateTime now, Totals a, Totals b) {
+    final t = tokensOf(context)!;
+    final month = DateFormat('MMM yyyy', 'de');
+    Widget head(DateTime date) => Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 2, 6),
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            month.format(date),
+            style: TextStyle(
+              color: t.textSecondary,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ),
+    );
+    Widget labelCell(String label) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: t.textSecondary,
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+    );
+    Widget valueCell(String text, num outcome) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerRight,
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: outcomeColor(outcome),
+            ),
+          ),
+        ),
+      ),
+    );
+    TableRow row(
+      String label,
+      String current,
+      String previous,
+      num outcomeCurrent,
+      num outcomePrevious, {
+      bool last = false,
+    }) => TableRow(
+      decoration: last
+          ? null
+          : BoxDecoration(
+              border: Border(bottom: BorderSide(color: t.rowRule)),
+            ),
+      children: [
+        labelCell(label),
+        valueCell(current, outcomeCurrent),
+        valueCell(previous, outcomePrevious),
+      ],
+    );
+    return Table(
+      columnWidths: const {0: FlexColumnWidth(1.1)},
+      defaultColumnWidth: const FlexColumnWidth(),
+      defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+      children: [
+        TableRow(
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: t.headerRule)),
+          ),
+          children: [
+            const SizedBox.shrink(),
+            head(now),
+            head(DateTime(now.year, now.month - 1)),
+          ],
+        ),
+        row('Sessions', '${a.sessions.length}', '${b.sessions.length}', 0, 0),
+        row('Stunden', number(a.hours), number(b.hours), 0, 0),
+        row(
+          'Netto Profit',
+          money(a.profit),
+          money(b.profit),
+          a.profit,
+          b.profit,
+        ),
+        row('Hourly', money(a.hourly), money(b.hourly), a.hourly, b.hourly),
+        row(
+          'ROI',
+          '${number(a.roi)}%',
+          '${number(b.roi)}%',
+          a.roi,
+          b.roi,
+          last: true,
+        ),
+      ],
+    );
+  }
+
+  /// Same four trend metrics in both themes. Give glass labels room in a
+  /// two-column grid instead of wrapping within a quarter-width cell.
+  Widget trendMetrics(Totals total) {
     final t = tokensOf(context);
-    return Expanded(
+    Widget cell(String value, String label, [num? outcome]) => Expanded(
       child: Padding(
-        padding: EdgeInsets.symmetric(vertical: t != null ? 8 : 7, horizontal: 2),
+        padding: EdgeInsets.symmetric(
+          vertical: t == null ? 7 : 6,
+          horizontal: 2,
+        ),
         child: Column(
+          crossAxisAlignment: t == null
+              ? CrossAxisAlignment.center
+              : CrossAxisAlignment.start,
           children: [
             FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
                 value,
                 style: TextStyle(
-                  fontSize: t != null ? 14 : 13,
-                  fontWeight: t != null ? FontWeight.w600 : null,
-                  color: outcome == null || outcome == 0
-                      ? null
-                      : outcome < 0
-                      ? (t?.negative ?? negative)
-                      : (t?.positive ?? positive),
+                  fontSize: t == null ? 13 : 14,
+                  fontWeight: t == null ? null : FontWeight.w600,
+                  color: outcomeColor(outcome) ?? t?.textPrimary,
                 ),
               ),
             ),
-            const SizedBox(height: 3),
+            SizedBox(height: t == null ? 3 : 2),
             Text(
-              label,
+              t == null ? label.toUpperCase() : label,
               style: TextStyle(
                 color: t?.textTertiary ?? const Color(0xff78a5b7),
-                fontSize: t != null ? 10 : 9,
-                letterSpacing: t != null ? 1.2 : null,
-                fontWeight: t != null ? FontWeight.w500 : null,
+                fontSize: t == null ? 9 : 10,
+                letterSpacing: t == null ? null : .8,
+                fontWeight: t == null ? null : FontWeight.w500,
               ),
             ),
           ],
         ),
+      ),
+    );
+    final cells = [
+      cell(number(total.hours), 'Stunden'),
+      cell(money(total.hourly), 'Hourly', total.hourly),
+      cell('${number(total.roi)}%', 'ROI', total.roi),
+      cell(money(total.profit), 'Netto Profit', total.profit),
+    ];
+    if (t == null) return Row(children: cells);
+    return GlassWell(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      child: Column(
+        children: [
+          Row(children: cells.sublist(0, 2)),
+          Row(children: cells.sublist(2)),
+        ],
       ),
     );
   }
@@ -1042,72 +1232,50 @@ class _LedgerHomeState extends State<LedgerHome> {
               e.currency == reportCurrency,
         )
         .toList();
-    final trendTotal = totals(trend);
+    final trendChart = LedgerChart(
+      values: trend.reversed.map((e) => result(e).toDouble()).toList(),
+      cumulative: true,
+    );
+    final heading = glass
+        ? Text(
+            'Deine letzte Session',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              letterSpacing: .1,
+              color: tokensOf(context)?.textPrimary,
+            ),
+          )
+        : const Text(
+            'Deine letzte Session',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+          );
+    final latest = all.where((e) => e.session).firstOrNull;
     return list([
-      const Text(
-        'Deine letzte Session',
-        textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-      ),
-      const SizedBox(height: 14),
-      if (all.where((e) => e.session).isEmpty)
+      if (latest != null || !glass) ...[
+        heading,
+        SizedBox(height: glass ? 12 : 14),
+      ],
+      if (latest == null)
         card('Bereit für deine erste Session?', [
           const Text(
             'Erfasse ein Spiel oder starte den Live-Timer. Deine Bankroll beginnt ohne Beispieldaten.',
           ),
           const SizedBox(height: 12),
           FilledButton.icon(
-            onPressed: () => form(),
+            onPressed: () => openSessions(manual: true),
             icon: const Icon(Icons.add),
             label: const Text('Session eintragen'),
           ),
         ])
       else
-        sessionCard(
-          all.firstWhere((e) => e.session),
-          expanded: true,
-          actions: false,
-        ),
-      card('Aktueller Monat / Letzter Monat', [
+        sessionCard(latest, expanded: true, actions: false),
+      card(glass ? 'Monatsvergleich' : 'Aktueller Monat / Letzter Monat', [
         if (glass)
           GlassWell(
-            padding: const EdgeInsets.all(4),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    monthMetric(
-                      '${a.sessions.length}',
-                      '${b.sessions.length}',
-                      'SESSIONS',
-                    ),
-                    monthMetric(number(a.hours), number(b.hours), 'STUNDEN'),
-                    monthMetric(
-                      money(a.profit),
-                      money(b.profit),
-                      'NETTO PROFIT',
-                      outcomes: (a.profit, b.profit),
-                    ),
-                    monthMetric(
-                      money(a.hourly),
-                      money(b.hourly),
-                      'HOURLY',
-                      outcomes: (a.hourly, b.hourly),
-                    ),
-                  ],
-                ),
-                Row(
-                  children: [
-                    monthMetric(
-                      '${number(a.roi)}%',
-                      '${number(b.roi)}%',
-                      'ROI',
-                      outcomes: (a.roi, b.roi),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            child: monthComparisonTable(now, a, b),
           )
         else ...[
           Row(
@@ -1147,73 +1315,25 @@ class _LedgerHomeState extends State<LedgerHome> {
       card(
         '3-Monats-Trend',
         [
-          if (glass)
-            GlassWell(
-              chart: true,
-              child: LedgerChart(
-                values: trend
-                    .reversed
-                    .map((e) => result(e).toDouble())
-                    .toList(),
-                cumulative: true,
-              ),
-            )
-          else
-            LedgerChart(
-              values: trend
-                  .reversed
-                  .map((e) => result(e).toDouble())
-                  .toList(),
-              cumulative: true,
-            ),
-          if (glass)
-            GlassWell(
-              padding: const EdgeInsets.all(4),
-              child: Row(
-                children: [
-                  trendMetricCell(number(trendTotal.hours), 'STUNDEN'),
-                  trendMetricCell(
-                    money(trendTotal.hourly),
-                    'HOURLY',
-                    outcome: trendTotal.hourly,
-                  ),
-                  trendMetricCell(
-                    '${number(trendTotal.roi)}%',
-                    'ROI',
-                    outcome: trendTotal.roi,
-                  ),
-                  trendMetricCell(
-                    money(trendTotal.profit),
-                    'NETTO PROFIT',
-                    outcome: trendTotal.profit,
-                  ),
-                ],
-              ),
-            )
-          else
-            Row(
+          if (glass) GlassWell(chart: true, child: trendChart) else trendChart,
+          trendMetrics(totals(trend)),
+          Padding(
+            // Same grammar as line(): label left, value right; the value is
+            // flex-constrained so long date ranges never overflow narrow
+            // screens.
+            padding: const EdgeInsets.symmetric(vertical: 7),
+            child: Row(
               children: [
-                trendMetricCell(number(trendTotal.hours), 'STUNDEN'),
-                trendMetricCell(
-                  money(trendTotal.hourly),
-                  'HOURLY',
-                  outcome: trendTotal.hourly,
-                ),
-                trendMetricCell(
-                  '${number(trendTotal.roi)}%',
-                  'ROI',
-                  outcome: trendTotal.roi,
-                ),
-                trendMetricCell(
-                  money(trendTotal.profit),
-                  'NETTO PROFIT',
-                  outcome: trendTotal.profit,
+                const Text('Zeitraum'),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    '${date(DateTime(now.year, now.month - 2))} – ${date(now)}',
+                    textAlign: TextAlign.right,
+                  ),
                 ),
               ],
             ),
-          line(
-            'Zeitraum',
-            Text('${date(DateTime(now.year, now.month - 2))} – ${date(now)}'),
           ),
         ],
         trailing: IconButton(
@@ -1252,7 +1372,7 @@ class _LedgerHomeState extends State<LedgerHome> {
       // by an arbitrary 50 % threshold.
       return null;
     }
-    return text.contains('−') || text.contains('-') ? negative : positive;
+    return outcomeColor(text.contains('−') || text.contains('-') ? -1 : 1);
   }
 
   /// Overview table. Glass: hairline row rules replace the heavy zebra band,
@@ -1274,53 +1394,57 @@ class _LedgerHomeState extends State<LedgerHome> {
       }) {
         final isCash = text == 'CG',
             isTournament = text == 'Turnier' && heading;
-        final color = heading
-            ? t?.textSecondary
-            : resultColor(text, metric);
-        return Padding(
-          // Table row vertical padding 5 with glass (CONVERGED §4).
-          padding: EdgeInsets.symmetric(horizontal: 3, vertical: t != null ? 5 : 4),
-          child: Align(
-            alignment: col == 0 ? Alignment.centerLeft : Alignment.centerRight,
-            child: isCash || isTournament
-                ? Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.monetization_on_outlined,
-                        size: 18,
-                        color: isCash ? accent : tournamentColor,
-                      ),
-                      Text(
-                        isCash ? 'CG' : 'TURNIER',
-                        style: TextStyle(
-                          fontSize: 8,
-                          color: isCash ? accent : tournamentColor,
-                        ),
-                      ),
-                    ],
-                  )
-                : Text(
-                    heading && t != null ? text.toUpperCase() : text,
-                    softWrap: true,
-                    textAlign: col == 0 ? TextAlign.left : TextAlign.right,
+        final color = heading ? t?.textSecondary : resultColor(text, metric);
+        final content = isCash || isTournament
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.monetization_on_outlined,
+                    size: 18,
+                    color: gameTypeColor(c, tournament: isTournament),
+                  ),
+                  Text(
+                    isCash ? 'CG' : 'TURNIER',
                     style: TextStyle(
-                      fontSize: heading
-                          ? t != null
-                                ? 11
-                                : 13
-                          : bounds.maxWidth < 340
-                          ? 11.5
-                          : 13,
-                      fontWeight: heading
-                          ? FontWeight.w500
-                          : t != null && color != null
-                          ? FontWeight.w600
-                          : FontWeight.normal,
-                      letterSpacing: heading && t != null ? 1.0 : null,
-                      color: color,
+                      fontSize: 8,
+                      color: gameTypeColor(c, tournament: isTournament),
                     ),
                   ),
+                ],
+              )
+            : Text(
+                heading && t != null ? text.toUpperCase() : text,
+                softWrap: true,
+                textAlign: col == 0 ? TextAlign.left : TextAlign.right,
+                style: TextStyle(
+                  fontSize: heading
+                      ? t != null
+                            ? 11
+                            : 13
+                      : bounds.maxWidth < 340
+                      ? 11.5
+                      : 13,
+                  fontWeight: heading
+                      ? FontWeight.w500
+                      : t != null && color != null
+                      ? FontWeight.w600
+                      : FontWeight.normal,
+                  letterSpacing: heading && t != null ? 1.0 : null,
+                  color: color,
+                ),
+              );
+        return Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: 3,
+            vertical: t != null ? 5 : 4,
+          ),
+          child: Align(
+            alignment: col == 0 ? Alignment.centerLeft : Alignment.centerRight,
+            // Headers and money should never break mid-word or detach a sign.
+            child: t != null && (heading || col > 0)
+                ? FittedBox(fit: BoxFit.scaleDown, child: content)
+                : content,
           ),
         );
       }
@@ -1400,12 +1524,12 @@ class _LedgerHomeState extends State<LedgerHome> {
             children: [
               Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'Gesamt',
                       style: TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.w300,
+                        fontSize: glass ? 21 : 26,
+                        fontWeight: glass ? FontWeight.w500 : FontWeight.w300,
                       ),
                     ),
                   ),
@@ -1418,13 +1542,11 @@ class _LedgerHomeState extends State<LedgerHome> {
                           money(balance, fixed: true),
                           key: const ValueKey('overview-balance'),
                           style: TextStyle(
-                            fontSize: glass ? 28 : 29,
-                            fontWeight: FontWeight.w300,
-                            color: balance < 0
-                                ? (tokensOf(context)?.negative ?? negative)
-                                : balance > 0
-                                ? (tokensOf(context)?.positive ?? positive)
-                                : null,
+                            fontSize: glass ? 25 : 29,
+                            fontWeight: glass
+                                ? FontWeight.w600
+                                : FontWeight.w300,
+                            color: outcomeColor(balance),
                           ),
                         ),
                       ),
@@ -1706,10 +1828,16 @@ class _LedgerHomeState extends State<LedgerHome> {
       return Column(
         children: [
           if (e.kind == 'Staking') ...[
-            line('Spieler', Text(playerName(players, stakingPlayerId(e)))),
+            line(
+              'Spieler',
+              Flexible(child: Text(playerName(players, stakingPlayerId(e)))),
+            ),
             line('Einsatz', Text(money(e.n('stakingBoughtCost')))),
             line('Auszahlung', Text(money(e.n('stakingBoughtReturn')))),
-            line('Netto', Text(money(stakingNet(e)))),
+            line(
+              'Netto',
+              glass ? value(stakingNet(e)) : Text(money(stakingNet(e))),
+            ),
             if (isStakingOpen(e)) line('Status', const Text('Offen')),
           ],
           line(isTransfer(e.kind) ? 'Betrag' : 'Ergebnis', value(result(e))),
@@ -1718,69 +1846,87 @@ class _LedgerHomeState extends State<LedgerHome> {
     }
 
     final t = tokensOf(context);
-    Widget metric(String v, String label, {num? outcome}) => Expanded(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              v,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: t != null ? FontWeight.w600 : null,
-                color: outcome == null || outcome == 0
-                    ? null
-                    : outcome < 0
-                    ? (t?.negative ?? negative)
-                    : (t?.positive ?? positive),
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: TextStyle(
-                color: t?.textTertiary ?? const Color(0xff78a5b7),
-                fontSize: 10,
-                letterSpacing: t != null ? 1.2 : null,
-                fontWeight: t != null ? FontWeight.w500 : null,
-              ),
-            ),
-          ],
+    Widget metric(String v, String label, {num? outcome, bool detail = false}) {
+      final caption = Text(
+        t == null ? label.toUpperCase() : label,
+        style: TextStyle(
+          color: t?.textSecondary ?? const Color(0xff78a5b7),
+          fontSize: t == null ? 10 : 12,
+          letterSpacing: t == null ? null : 0,
         ),
-      ),
-    );
+      );
+      final figure = Text(
+        v,
+        style: TextStyle(
+          fontSize: t == null ? 14 : (detail ? 13 : 15),
+          fontWeight: t == null
+              ? null
+              : (detail ? FontWeight.w500 : FontWeight.w600),
+          color: outcomeColor(outcome) ?? t?.textPrimary,
+        ),
+      );
+      return Expanded(
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            vertical: t == null ? 8 : 6,
+            horizontal: 4,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: t == null
+                ? [figure, const SizedBox(height: 2), caption]
+                : [
+                    FittedBox(fit: BoxFit.scaleDown, child: caption),
+                    const SizedBox(height: 2),
+                    if (detail)
+                      figure
+                    else
+                      FittedBox(fit: BoxFit.scaleDown, child: figure),
+                  ],
+          ),
+        ),
+      );
+    }
+
     final roi = investment(e) == 0 ? 0 : 100 * result(e) / investment(e);
     final hourly = e.hours == 0 ? 0 : result(e) / e.hours;
     return Column(
       children: [
         Row(
           children: [
-            metric(money(e.n('buyIn')), 'BUY-IN'),
-            metric(money(e.n('cashOut')), 'CASH-OUT'),
-            metric(money(hourly), 'HOURLY', outcome: hourly),
+            metric(money(e.n('buyIn')), 'Buy-in'),
+            metric(money(e.n('cashOut')), 'Cash-out'),
+            metric(money(hourly), 'Hourly', outcome: hourly),
           ],
         ),
         Row(
           children: [
-            metric('${e.n('rebuys')}', 'REBUYS'),
-            metric(money(e.n('rebuyCost')), 'REBUY KOSTEN'),
+            metric('${e.n('rebuys')}', 'Rebuys'),
+            metric(
+              money(e.n('rebuyCost')),
+              t == null ? 'Rebuy Kosten' : 'Rebuy-Kosten',
+            ),
             metric('${number(roi)}%', 'ROI', outcome: roi),
           ],
         ),
+        if (t != null) Divider(height: 12, thickness: 1, color: t.rowRule),
         Row(
           children: [
-            metric(DateFormat.Hm().format(e.start), 'START'),
-            metric(DateFormat.Hm().format(e.end), 'ENDE'),
+            metric(DateFormat.Hm().format(e.start), 'Start', detail: true),
+            metric(DateFormat.Hm().format(e.end), 'Ende', detail: true),
             metric(
               '${e.seconds ~/ 3600}:${((e.seconds % 3600) ~/ 60).toString().padLeft(2, '0')}',
-              'DAUER',
+              'Dauer',
+              detail: true,
             ),
           ],
         ),
         Row(
+          crossAxisAlignment: t == null
+              ? CrossAxisAlignment.center
+              : CrossAxisAlignment.start,
           children: [
-            metric(e.s('tableSize'), 'TISCHGRÖSSE'),
+            metric(e.s('tableSize'), 'Tischgröße', detail: true),
             metric(
               locations
                       .where((l) => l['id'] == e.s('location'))
@@ -1788,9 +1934,10 @@ class _LedgerHomeState extends State<LedgerHome> {
                       .where((r) => r.trim().isNotEmpty)
                       .firstOrNull ??
                   '—',
-              'ART',
+              'Art',
+              detail: true,
             ),
-            metric(e.currency, 'WÄHRUNG'),
+            metric(e.currency, 'Währung', detail: true),
           ],
         ),
       ],
@@ -1807,7 +1954,10 @@ class _LedgerHomeState extends State<LedgerHome> {
           dense: true,
           visualDensity: VisualDensity.compact,
           minTileHeight: 0,
-          tilePadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          tilePadding: EdgeInsets.symmetric(
+            horizontal: glass ? 14 : 10,
+            vertical: 8,
+          ),
           shape: const Border(),
           collapsedShape: const Border(),
           title: SessionSummary(
@@ -1856,6 +2006,7 @@ class _LedgerHomeState extends State<LedgerHome> {
                         ),
                       ),
                     ),
+                  if (glass && e.session) const SizedBox(height: 8),
                   if (e.session)
                     SessionChart(
                       entry: e,
@@ -1867,7 +2018,7 @@ class _LedgerHomeState extends State<LedgerHome> {
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
                         TextButton.icon(
-                          onPressed: () => form(entry: e),
+                          onPressed: () => editEntry(e),
                           icon: const Icon(Icons.edit_outlined),
                           label: const Text('Bearbeiten'),
                         ),
@@ -1902,8 +2053,8 @@ class _LedgerHomeState extends State<LedgerHome> {
               margin: const EdgeInsets.only(bottom: 18, top: 4),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
               decoration: BoxDecoration(
-                color: t?.tintTop ?? const Color(0xff0c2732),
-                borderRadius: BorderRadius.circular(16),
+                color: t?.cardSurface ?? const Color(0xff0c2732),
+                borderRadius: BorderRadius.circular(t == null ? 16 : 4),
                 border: t == null ? null : Border.all(color: t.border),
               ),
               child: Text(
@@ -1962,13 +2113,15 @@ class _LedgerHomeState extends State<LedgerHome> {
     // SPEC §6.4: gain distribution and best sessions belong to the detail.
     final wins = stats.sessions.where((e) => result(e) > 0).toList(),
         losses = stats.sessions.where((e) => result(e) < 0).toList(),
-        evens = stats.sessions.length -
+        evens =
+            stats.sessions.length -
             stats.sessions.where((e) => result(e) != 0).length;
     final winSum = wins.fold<int>(0, (n, e) => n + result(e)),
         lossSum = losses.fold<int>(0, (n, e) => n + result(e));
-    final best = (stats.sessions.toList()
-          ..sort((a, b) => result(b).compareTo(result(a))))
-        .take(5);
+    final best =
+        (stats.sessions.toList()
+              ..sort((a, b) => result(b).compareTo(result(a))))
+            .take(5);
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -1994,7 +2147,15 @@ class _LedgerHomeState extends State<LedgerHome> {
                   cumulative: true,
                 ),
               line('Netto Profit', value(stats.profit)),
-              line('ROI', Text('${number(stats.roi)} %')),
+              line(
+                'ROI',
+                Text(
+                  '${number(stats.roi)} %',
+                  style: glass
+                      ? TextStyle(color: outcomeColor(stats.roi))
+                      : null,
+                ),
+              ),
               line(
                 'Stunden / €/h',
                 Text('${number(stats.hours)} / ${money(stats.hourly)}'),
@@ -2054,6 +2215,7 @@ class _LedgerHomeState extends State<LedgerHome> {
       card('Monatsübersicht', [
         DropdownButtonFormField<int>(
           key: const ValueKey('report-months'),
+          isExpanded: glass,
           initialValue: reportMonths,
           decoration: const InputDecoration(labelText: 'ZEITRAUM'),
           items: [3, 6, 12, 24, 36]
@@ -2098,11 +2260,14 @@ class _LedgerHomeState extends State<LedgerHome> {
             money: (n) => money(n),
           ),
       ]),
-      const Padding(
-        padding: EdgeInsets.all(8),
+      Padding(
+        padding: const EdgeInsets.all(8),
         child: Text(
           'Ergebnisse inklusive Staking, ohne Ein- und Auszahlungen. Monate und Jahre werden getrennt ausgewertet; leere Zeiträume bleiben sichtbar.',
-          style: TextStyle(color: Colors.blueGrey, fontSize: 12),
+          style: TextStyle(
+            color: tokensOf(context)?.textSecondary ?? Colors.blueGrey,
+            fontSize: 12,
+          ),
         ),
       ),
     ]);
@@ -2128,6 +2293,7 @@ class _LedgerHomeState extends State<LedgerHome> {
       // Plot in a recessed well (CONVERGED §8 item 4).
       return glass ? GlassWell(chart: true, child: c) : c;
     }
+
     Widget control(String label, bool selected, VoidCallback onTap) {
       final t = tokensOf(context);
       return Expanded(
@@ -2135,10 +2301,10 @@ class _LedgerHomeState extends State<LedgerHome> {
           style: TextButton.styleFrom(
             padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 14),
             minimumSize: const Size(0, 44),
-            backgroundColor: t != null && selected ? glassAccent : null,
+            backgroundColor: selected ? t?.fabTop : null,
             foregroundColor: t != null
                 ? selected
-                      ? Colors.white
+                      ? t.fabIcon
                       : t.textSecondary
                 : selected
                 ? accent
@@ -2158,6 +2324,7 @@ class _LedgerHomeState extends State<LedgerHome> {
         ),
       );
     }
+
     return list([
       surface(
         semanticContainer: false,
@@ -2167,6 +2334,7 @@ class _LedgerHomeState extends State<LedgerHome> {
             children: [
               DropdownButtonFormField<String>(
                 key: const ValueKey('trend-metric'),
+                isExpanded: glass,
                 initialValue: trendMetric,
                 decoration: const InputDecoration(labelText: 'ART'),
                 items:
@@ -2267,7 +2435,9 @@ class _LedgerHomeState extends State<LedgerHome> {
             final id = stakingPlayerId(e);
             // Legacy rows without a player reference still get a sensible
             // label instead of an empty "· —" line.
-            final label = id.isEmpty ? 'Staking-Geschäft' : playerName(players, id);
+            final label = id.isEmpty
+                ? 'Staking-Geschäft'
+                : playerName(players, id);
             return line(
               '${date(e.start)} · $label${isStakingOpen(e) ? ' · offen' : ''}',
               value(result(e)),
@@ -2279,8 +2449,11 @@ class _LedgerHomeState extends State<LedgerHome> {
           );
         }),
         const SizedBox(height: 12),
-        const Text(
+        Text(
           'Berechnung: (Cash-out + Bounty − Buy-in − Rebuys − Chipausgaben − Ausgaben) × eigener Anteil + vereinbarte Abrechnung + gekaufte Auszahlung − gekaufter Einsatz. „True Performance“ steuert die Auswertung.',
+          style: glass
+              ? TextStyle(color: tokensOf(context)?.textSecondary, fontSize: 12)
+              : null,
         ),
       ]),
     ]);
@@ -2407,17 +2580,23 @@ class _LedgerHomeState extends State<LedgerHome> {
           ]),
       ],
       card('Staking-Statistik', [
-        PlayersStatsView(stats: playerDealStats(
-          players,
-          all,
-          truePerformance: widget.prefs['truePerformance'] != false,
-        ), money: (n) => money(n)),
+        PlayersStatsView(
+          stats: playerDealStats(
+            players,
+            all,
+            truePerformance: widget.prefs['truePerformance'] != false,
+          ),
+          money: (n) => money(n),
+        ),
       ]),
-      const Padding(
-        padding: EdgeInsets.all(8),
+      Padding(
+        padding: const EdgeInsets.all(8),
         child: Text(
           'Gegeben/Erhalten stammen aus Einzel-Staking; „Backet mich" aus Turnieren, in denen eine Person anteilt. Offene Deals zählen erst nach Abschluss zu den Wertungen.',
-          style: TextStyle(color: Colors.blueGrey, fontSize: 12),
+          style: TextStyle(
+            color: tokensOf(context)?.textSecondary ?? Colors.blueGrey,
+            fontSize: 12,
+          ),
         ),
       ),
     ]);
@@ -2453,7 +2632,10 @@ class _LedgerHomeState extends State<LedgerHome> {
               if (error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
-                  child: Text(error!, style: const TextStyle(color: negative)),
+                  child: Text(
+                    error!,
+                    style: TextStyle(color: tokensOf(c)?.negative ?? negative),
+                  ),
                 ),
             ],
           ),
@@ -2479,7 +2661,9 @@ class _LedgerHomeState extends State<LedgerHome> {
                 child: Text(
                   existing.archived ? 'Aktivieren' : 'Archivieren',
                   style: TextStyle(
-                    color: existing.archived ? accent : negative,
+                    color: existing.archived
+                        ? Theme.of(c).colorScheme.primary
+                        : tokensOf(c)?.negative ?? negative,
                   ),
                 ),
               ),
@@ -2518,14 +2702,24 @@ class _LedgerHomeState extends State<LedgerHome> {
           builder: (c, update) => Scaffold(
             appBar: AppBar(title: const Text('Spiele verwalten')),
             body: ListView(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.symmetric(
+                horizontal: glass ? 12 : 16,
+                vertical: 16,
+              ),
               children: [
-                const Text(
+                Text(
                   'Name, Limit und Standard-Blinds gelten für neue Sessions. Gespeicherte Blinds, Beträge und laufende Sessions bleiben bei Änderungen erhalten.',
+                  style: glass
+                      ? TextStyle(
+                          color: tokensOf(c)?.textSecondary,
+                          fontSize: 13,
+                        )
+                      : null,
                 ),
                 const SizedBox(height: 12),
                 for (final game in games)
-                  Card(
+                  glassSurface(
+                    c,
                     child: ListTile(
                       title: Text(gameDefinitionLabel(game)),
                       subtitle: Text(
@@ -2634,6 +2828,7 @@ class _LedgerHomeState extends State<LedgerHome> {
                 const SizedBox(height: 14),
                 if (cat != 'game')
                   DropdownButtonFormField<String>(
+                    isExpanded: glass,
                     initialValue: d['currency'],
                     decoration: const InputDecoration(labelText: 'Währung'),
                     items: ['EUR', 'USD', 'GBP', 'CHF']
@@ -2651,8 +2846,10 @@ class _LedgerHomeState extends State<LedgerHome> {
                       ),
                     ),
                   ),
+                if (glass && cat == 'location') const SizedBox(height: 14),
                 if (cat == 'location')
                   DropdownButtonFormField<String>(
+                    isExpanded: glass,
                     initialValue: d['room'],
                     decoration: const InputDecoration(labelText: 'Raumtyp'),
                     items: ['Home Game', 'Casino', 'Online', 'Sonstige']
@@ -2662,6 +2859,7 @@ class _LedgerHomeState extends State<LedgerHome> {
                   ),
                 if (cat == 'game') ...[
                   DropdownButtonFormField<String>(
+                    isExpanded: glass,
                     initialValue: d['gameType'],
                     decoration: const InputDecoration(labelText: 'Spielart'),
                     items: const [
@@ -2682,8 +2880,13 @@ class _LedgerHomeState extends State<LedgerHome> {
                     const Text(
                       'Blinds optional: Startlevel in Chips, keine Geldeinsätze.',
                     ),
+                  if (glass) const SizedBox(height: 14),
                   DropdownButtonFormField<String>(
+                    isExpanded: glass,
                     initialValue: d['limit'],
+                    decoration: InputDecoration(
+                      labelText: glass ? 'Limit' : null,
+                    ),
                     items: ['NL', 'PL', 'FL', 'Sonstige']
                         .map((s) => DropdownMenuItem(value: s, child: Text(s)))
                         .toList(),
@@ -2726,7 +2929,10 @@ class _LedgerHomeState extends State<LedgerHome> {
                     onChanged: (v) => update(() => d['hidden'] = v),
                   ),
                 if (error != null)
-                  Text(error!, style: const TextStyle(color: negative)),
+                  Text(
+                    error!,
+                    style: TextStyle(color: tokensOf(c)?.negative ?? negative),
+                  ),
               ],
             ),
           ),
@@ -2759,7 +2965,7 @@ class _LedgerHomeState extends State<LedgerHome> {
                 },
                 child: Text(
                   cat == 'game' ? 'Archivieren' : 'Löschen',
-                  style: const TextStyle(color: negative),
+                  style: TextStyle(color: tokensOf(c)?.negative ?? negative),
                 ),
               ),
             TextButton(
@@ -2888,6 +3094,7 @@ class _LedgerHomeState extends State<LedgerHome> {
       builder: (c) => AlertDialog(
         title: const Text('Zusammenführen'),
         content: DropdownButtonFormField<String>(
+          isExpanded: glass,
           initialValue: target,
           items: defs
               .map(
@@ -2973,9 +3180,15 @@ class _LedgerHomeState extends State<LedgerHome> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('Bankroll Filter', style: TextStyle(fontSize: 22)),
+                  Text(
+                    'Bankroll Filter',
+                    style: glass
+                        ? Theme.of(c).dialogTheme.titleTextStyle
+                        : const TextStyle(fontSize: 22),
+                  ),
                   const SizedBox(height: 20),
                   DropdownButtonFormField<String>(
+                    isExpanded: glass,
                     initialValue: draft.kind,
                     decoration: const InputDecoration(labelText: 'Art'),
                     items: [
@@ -2997,6 +3210,7 @@ class _LedgerHomeState extends State<LedgerHome> {
                     Padding(
                       padding: const EdgeInsets.only(bottom: 14),
                       child: DropdownButtonFormField<String>(
+                        isExpanded: glass,
                         initialValue: pair.$1 == 'Location'
                             ? draft.location
                             : draft.game,
@@ -3060,9 +3274,11 @@ class _LedgerHomeState extends State<LedgerHome> {
                       ),
                     ],
                   ),
-                  const Text(
+                  Text(
                     'Erweiterte Filter: Blinds, Chipausgaben, Platzierung, Spieler, Bounty, Kalender, Dauer und Geldbereiche folgen später.',
-                    style: TextStyle(color: Colors.blueGrey),
+                    style: TextStyle(
+                      color: tokensOf(c)?.textSecondary ?? Colors.blueGrey,
+                    ),
                   ),
                   const SizedBox(height: 16),
                   Wrap(
@@ -3157,7 +3373,10 @@ class _LedgerHomeState extends State<LedgerHome> {
                   ),
                 ),
               ListTile(
-                leading: const Icon(Icons.delete_forever, color: negative),
+                leading: Icon(
+                  Icons.delete_forever,
+                  color: tokensOf(context)?.negative ?? negative,
+                ),
                 title: const Text('Alle lokalen Einträge löschen'),
                 subtitle: const Text(
                   'Bankroll-Definitionen und Einstellungen bleiben erhalten. Kein Cloud-Konto vorhanden.',
@@ -3178,7 +3397,10 @@ class _LedgerHomeState extends State<LedgerHome> {
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.delete_forever, color: negative),
+                leading: Icon(
+                  Icons.delete_forever,
+                  color: tokensOf(context)?.negative ?? negative,
+                ),
                 title: const Text('Alle lokalen Daten zurücksetzen'),
                 subtitle: const Text(
                   'Auch Bankrolls, Startkapital, Locations, Spiele, Spieler und Einstellungen.',
@@ -3209,6 +3431,36 @@ class _LedgerHomeState extends State<LedgerHome> {
     );
   }
 
+  Widget manualScreen(BuildContext tabContext) {
+    void reset() {
+      DefaultTabController.of(tabContext).animateTo(0);
+      setState(() => manualRevision++);
+    }
+
+    return EntryForm(
+      key: ValueKey('manual-$manualRevision'),
+      repo: repo,
+      bankrolls: bankrolls,
+      locations: locations,
+      games: games,
+      prefs: widget.prefs,
+      players: players,
+      embedded: true,
+      onCancel: reset,
+      onSaved: () async {
+        await refresh();
+        if (!tabContext.mounted || page != 2) return;
+        if (sessionOrigin != null) {
+          closeSessions();
+        } else {
+          reset();
+        }
+      },
+      onManageGames: gameManagement,
+      onDefinitionsChanged: refresh,
+    );
+  }
+
   Widget liveScreen() {
     if (live == null) {
       if (bankrolls.isEmpty) {
@@ -3225,6 +3477,7 @@ class _LedgerHomeState extends State<LedgerHome> {
         live: true,
         embedded: true,
         onSaved: refresh,
+        onDefinitionsChanged: refresh,
         onManageGames: gameManagement,
       );
     }
@@ -3236,53 +3489,117 @@ class _LedgerHomeState extends State<LedgerHome> {
         : 0;
     final elapsed =
         now.difference(e.start).inSeconds - e.n('breakSeconds') - breakNow;
+    String twoDigits(int n) => n.toString().padLeft(2, '0');
+    final clock =
+        '${twoDigits(elapsed ~/ 3600)}:${twoDigits(elapsed % 3600 ~/ 60)}:${twoDigits(elapsed % 60)}';
+    final pauseDuration =
+        '${number((e.n('breakSeconds') + breakNow) / 60)} min';
+    final location = name(locations, e.s('location'));
+    final stack =
+        e.events
+            .where((v) => v['kind'] == 'stack')
+            .map((v) => (v['value'] as num).toInt())
+            .lastOrNull ??
+        e.n('buyIn');
+
+    Future<void> togglePause() => guarded(() async {
+      final l = Map<String, dynamic>.from(live!);
+      final events = Entry(l).events;
+      if (paused) {
+        await DeviceServices.cancelReminder();
+        final at = l.remove('pausedAt');
+        final seconds = DateTime.now().difference(DateTime.parse(at)).inSeconds;
+        l['breakSeconds'] = (l['breakSeconds'] as int? ?? 0) + seconds;
+        events.add({
+          'kind': 'break',
+          'at': at,
+          'end': DateTime.now().toUtc().toIso8601String(),
+        });
+      } else {
+        l['pausedAt'] = DateTime.now().toUtc().toIso8601String();
+      }
+      l['events'] = events;
+      await repo.setState('live', l);
+    });
+
+    Future<void> discard() async {
+      if (await confirm(
+        'Laufende Session verwerfen?',
+        'Es wird kein fertiger Eintrag gespeichert.',
+      )) {
+        await guarded(() async {
+          await repo.setState('live', null);
+        });
+        try {
+          await DeviceServices.cancelReminder();
+        } catch (_) {}
+      }
+    }
+
+    if (glass) {
+      final t = tokensOf(context)!;
+      final events = e.events.reversed;
+      return list([
+        GlassLiveDashboard(
+          elapsed: clock,
+          stack: stack,
+          location: location,
+          entry: e,
+          pauseDuration: pauseDuration,
+          paused: paused,
+          money: money,
+          truePerformance: widget.prefs['truePerformance'] != false,
+          onPause: togglePause,
+          onReminder: pauseReminder,
+          onFinish: finish,
+          onDiscard: discard,
+          onEvent: liveEvent,
+        ),
+        card('Session-Ereignisse', [
+          if (events.isEmpty)
+            Text(
+              'Noch keine Ereignisse erfasst.',
+              style: TextStyle(color: t.textSecondary, fontSize: 13),
+            ),
+          for (final (i, event) in events.indexed) ...[
+            if (i > 0) const Divider(height: 18),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  DateFormat.Hm().format(DateTime.parse(event['at']).toLocal()),
+                  style: TextStyle(color: t.textSecondary),
+                ),
+                const SizedBox(width: 14),
+                Expanded(child: Text(eventName(event['kind']))),
+                if (event['value'] != null && event['kind'] != 'note')
+                  Flexible(
+                    child: Text(
+                      money(event['value']),
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+              ],
+            ),
+            if (event['note']?.toString().isNotEmpty == true)
+              Text(
+                '${event['note']}',
+                style: TextStyle(color: t.textSecondary),
+              ),
+          ],
+        ]),
+      ]);
+    }
     return list([
-      card(
-        paused ? 'Session pausiert' : 'Session läuft',
-        [
-          Text(
-            '${(elapsed ~/ 3600).toString().padLeft(2, '0')}:${((elapsed % 3600) ~/ 60).toString().padLeft(2, '0')}:${(elapsed % 60).toString().padLeft(2, '0')}',
-            style: const TextStyle(fontSize: 48, color: accent),
-          ),
-        Text('${e.kind} · ${name(locations, e.s('location'))}'),
+      card(paused ? 'Session pausiert' : 'Session läuft', [
+        Text(clock, style: const TextStyle(fontSize: 48, color: accent)),
+        Text('${e.kind} · $location'),
         line('Investiert', value(e.invested)),
         line('Rebuys / Add-ons', Text('${e.n('rebuys')} / ${e.n('addOns')}')),
-        line(
-          'Aktueller Stack',
-          value(
-            e.events
-                    .where((v) => v['kind'] == 'stack')
-                    .map((v) => (v['value'] as num).toInt())
-                    .lastOrNull ??
-                e.n('buyIn'),
-          ),
-        ),
-        line(
-          'Pause',
-          Text('${number((e.n('breakSeconds') + breakNow) / 60)} min'),
-        ),
+        line('Aktueller Stack', value(stack)),
+        line('Pause', Text(pauseDuration)),
         FilledButton.icon(
-          onPressed: () => guarded(() async {
-            final l = Map<String, dynamic>.from(live!);
-            final events = Entry(l).events;
-            if (paused) {
-              await DeviceServices.cancelReminder();
-              final at = l.remove('pausedAt');
-              final seconds = DateTime.now()
-                  .difference(DateTime.parse(at))
-                  .inSeconds;
-              l['breakSeconds'] = (l['breakSeconds'] as int? ?? 0) + seconds;
-              events.add({
-                'kind': 'break',
-                'at': at,
-                'end': DateTime.now().toUtc().toIso8601String(),
-              });
-            } else {
-              l['pausedAt'] = DateTime.now().toUtc().toIso8601String();
-            }
-            l['events'] = events;
-            await repo.setState('live', l);
-          }),
+          onPressed: togglePause,
           icon: Icon(paused ? Icons.play_arrow : Icons.pause),
           label: Text(paused ? 'Fortsetzen' : 'Pause starten'),
         ),
@@ -3320,59 +3637,17 @@ class _LedgerHomeState extends State<LedgerHome> {
           truePerformance: widget.prefs['truePerformance'] != false,
         ),
         FilledButton(onPressed: finish, child: const Text('Session beenden')),
-        TextButton(
-          onPressed: () async {
-            if (await confirm(
-              'Laufende Session verwerfen?',
-              'Es wird kein fertiger Eintrag gespeichert.',
-            )) {
-              await guarded(() async {
-                await repo.setState('live', null);
-              });
-              try {
-                await DeviceServices.cancelReminder();
-              } catch (_) {}
-            }
-          },
-          child: const Text('Verwerfen'),
-        ),
-        ],
-        // Live indicator: single 8 px cyan dot, calm/static (CONVERGED §5 —
-        // static variant, no pulse).
-        titleLeading: glass
-            ? Container(
-                width: 8,
-                height: 8,
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: accent,
-                ),
-              )
-            : null,
-      ),
+        TextButton(onPressed: discard, child: const Text('Verwerfen')),
+      ]),
       card('Session-Ereignisse', [
-        for (final (i, v) in e.events.reversed.indexed)
-          Builder(
-            builder: (c) {
-              final row = line(
-                DateFormat.Hm().format(DateTime.parse(v['at']).toLocal()),
-                Flexible(
-                  child: Text(
-                    '${eventName(v['kind'])} · ${(v['note']?.toString().isNotEmpty == true ? v['note'] : (v['value'] == null ? '' : money(v['value'])))}',
-                  ),
-                ),
-              );
-              final t = tokensOf(c);
-              // Event hairlines: separate stacked events with the row rule
-              // instead of spacing alone (CONVERGED §5).
-              if (t == null || i == e.events.length - 1) return row;
-              return Container(
-                decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: t.rowRule)),
-                ),
-                child: row,
-              );
-            },
+        for (final v in e.events.reversed)
+          line(
+            DateFormat.Hm().format(DateTime.parse(v['at']).toLocal()),
+            Flexible(
+              child: Text(
+                '${eventName(v['kind'])} · ${(v['note']?.toString().isNotEmpty == true ? v['note'] : (v['value'] == null ? '' : money(v['value'])))}',
+              ),
+            ),
           ),
       ]),
     ]);
@@ -3485,7 +3760,10 @@ class _LedgerHomeState extends State<LedgerHome> {
                   ),
                 ],
                 if (error != null)
-                  Text(error!, style: const TextStyle(color: negative)),
+                  Text(
+                    error!,
+                    style: TextStyle(color: tokensOf(c)?.negative ?? negative),
+                  ),
               ],
             ),
           ),
@@ -3615,13 +3893,7 @@ class LedgerChart extends StatelessWidget {
             ),
           )
         : CustomPaint(
-            painter: _Chart(
-              values,
-              cumulative,
-              fill,
-              dates,
-              tokensOf(context),
-            ),
+            painter: _Chart(values, cumulative, fill, dates, tokensOf(context)),
             size: Size.infinite,
           ),
   );
@@ -3677,22 +3949,12 @@ class _Chart extends CustomPainter {
         ..lineTo(w, h)
         ..lineTo(0, h)
         ..close();
-      if (tk == null) {
-        canvas.drawPath(area, Paint()..color = accent.withValues(alpha: .12));
-      } else {
-        canvas.drawPath(
-          area,
-          Paint()
-            ..shader = LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [tk.chartArea, tk.chartArea.withValues(alpha: 0)],
-            ).createShader(Rect.fromLTWH(0, 0, w, h)),
-        );
-      }
+      canvas.drawPath(
+        area,
+        Paint()..color = tk?.chartArea ?? accent.withValues(alpha: .12),
+      );
     }
-    // Glass: labelled dashed zero baseline + white line with cyan glow
-    // (CONVERGED §5/§7 item 4); unchanged accent line without glass.
+    // Keep the zero reference distinct from the cumulative line.
     if (tk != null) {
       final zeroY = h - (0 - low) / span * h;
       final zero = Paint()
@@ -3705,30 +3967,14 @@ class _Chart extends CustomPainter {
           zero,
         );
       }
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = accent.withValues(alpha: .30)
-          ..strokeWidth = 4
-          ..style = PaintingStyle.stroke
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
-      );
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = tk.chartLine
-          ..strokeWidth = 2.5
-          ..style = PaintingStyle.stroke,
-      );
-    } else {
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = accent
-          ..strokeWidth = 2.5
-          ..style = PaintingStyle.stroke,
-      );
     }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = tk?.chartLine ?? accent
+        ..strokeWidth = 2.5
+        ..style = PaintingStyle.stroke,
+    );
     for (final tuple in [(low, h), (high, 0.0)]) {
       final p = TextPainter(
         text: TextSpan(

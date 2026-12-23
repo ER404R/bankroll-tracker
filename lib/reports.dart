@@ -143,32 +143,43 @@ class PeriodProfitChart extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(
+                  flex: 2,
                   child: Text(
                     monthly
                         ? DateFormat('MMM yyyy', 'de').format(bucket.start)
                         : '${bucket.start.year}',
                   ),
                 ),
-                Text(
-                  '${bucket.sessions} ${bucket.sessions == 1 ? 'Session' : 'Sessions'}',
-                  style: TextStyle(
-                    color: t?.textTertiary ?? Colors.blueGrey,
-                    fontSize: 11,
+                Expanded(
+                  flex: 2,
+                  child: FittedBox(
+                    alignment: Alignment.centerRight,
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      '${bucket.sessions} ${bucket.sessions == 1 ? 'Session' : 'Sessions'}',
+                      style: TextStyle(
+                        color: t?.textSecondary ?? Colors.blueGrey,
+                        fontSize: 11,
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),
-                SizedBox(
-                  width: 95,
-                  child: Text(
-                    money(bucket.profit),
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      fontWeight: t != null ? FontWeight.w600 : null,
-                      color: bucket.profit < 0
-                          ? t?.negative ?? const Color(0xfff15d6b)
-                          : bucket.profit > 0
-                          ? t?.positive ?? const Color(0xff21da16)
-                          : t?.textTertiary ?? Colors.blueGrey,
+                Expanded(
+                  flex: 2,
+                  child: FittedBox(
+                    alignment: Alignment.centerRight,
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      money(bucket.profit),
+                      style: TextStyle(
+                        fontWeight: t != null ? FontWeight.w600 : null,
+                        color: bucket.profit < 0
+                            ? t?.negative ?? const Color(0xfff15d6b)
+                            : bucket.profit > 0
+                            ? t?.positive ?? const Color(0xff21da16)
+                            : t?.textSecondary ?? Colors.blueGrey,
+                      ),
                     ),
                   ),
                 ),
@@ -211,13 +222,40 @@ class _PeriodPainter extends CustomPainter {
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      painter.paint(canvas, at);
+      painter.paint(
+        canvas,
+        Offset(at.dx.clamp(0, math.max(0, size.width - painter.width)), at.dy),
+      );
     }
 
     if (high != 0) label(money(high), const Offset(0, 0));
-    label('0', Offset(0, zero - 7));
+    var zeroAt = zero - 7;
+    if (t != null) {
+      // Keep the zero label clear of the high/low money labels on narrow
+      // columns: flip it above the line near the bottom, below near the top.
+      if (zeroAt < 10) zeroAt = zero + 5;
+      if (zeroAt > 159) zeroAt = zero - 19;
+    }
+    label('0', Offset(0, zeroAt));
     if (low < 0) label(money(low), const Offset(0, 169));
     final step = (size.width - 54) / buckets.length;
+    // Space x labels by their measured width so 320 px phones keep 12/24/36
+    // bucket labels apart; the label clamp keeps the right edge in bounds.
+    // Classic keeps its fixed stride.
+    final probe = TextPainter(
+      text: TextSpan(
+        text: monthly ? 'MM/yy' : '0000',
+        style: TextStyle(
+          color: t?.axisLabel ?? const Color(0xffa7bdc5),
+          fontSize: 10,
+          fontFeatures: t == null ? null : const [FontFeature.tabularFigures()],
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final stride = t == null
+        ? math.max(1, (buckets.length / 6).ceil())
+        : math.max(1, ((probe.width + 8) / step).ceil());
     for (var i = 0; i < buckets.length; i++) {
       final bucket = buckets[i];
       final x = 54 + i * step;
@@ -233,11 +271,13 @@ class _PeriodPainter extends CustomPainter {
           const Radius.circular(3),
         ),
         Paint()
-          ..color = bucket.profit < 0
+          ..color = bucket.profit == 0 && t != null
+              ? t!.axisLabel
+              : bucket.profit < 0
               ? t?.negative ?? const Color(0xfff15d6b)
               : t?.positive ?? const Color(0xff21da16),
       );
-      if (i % math.max(1, (buckets.length / 6).ceil()) == 0) {
+      if (i % stride == 0) {
         label(
           monthly
               ? DateFormat('MM/yy').format(bucket.start)
@@ -276,9 +316,7 @@ class TrendChart extends StatelessWidget {
           ? Center(
               child: Text(
                 'Keine Einträge für diese Auswahl',
-                style: TextStyle(
-                  color: t?.textSecondary ?? Colors.blueGrey,
-                ),
+                style: TextStyle(color: t?.textSecondary ?? Colors.blueGrey),
               ),
             )
           : Semantics(
@@ -322,16 +360,28 @@ class _TrendPainter extends CustomPainter {
     }
     final low = values.reduce(math.min), high = values.reduce(math.max);
     final span = math.max(unit, high - low).toDouble();
-    const left = 0.0, top = 24.0;
+    const top = 24.0;
     final bottom = size.height - 24, width = size.width;
     double y(num value) => bottom - (value - low) / span * (bottom - top);
-    void label(String text, double x, double y) {
-      final painter = TextPainter(
+
+    // Reserve a left gutter for the money labels so the trend line never
+    // runs through them. Measure the labels, cap the gutter on narrow
+    // displays and scale the text down only when a label still does not fit.
+    final ticks = {
+      low,
+      high,
+      0,
+      low + (high - low) ~/ 3,
+      low + 2 * (high - low) ~/ 3,
+    };
+    var labelSize = 11.0;
+    TextPainter measure(String text) {
+      return TextPainter(
         text: TextSpan(
           text: text,
           style: TextStyle(
             color: tk?.axisLabel ?? const Color(0xffd3dfe4),
-            fontSize: tk == null ? 11 : 10,
+            fontSize: labelSize,
             fontFeatures: tk == null
                 ? null
                 : const [FontFeature.tabularFigures()],
@@ -339,6 +389,23 @@ class _TrendPainter extends CustomPainter {
         ),
         textDirection: TextDirection.ltr,
       )..layout(maxWidth: width);
+    }
+
+    var widest = ticks
+        .map((value) => measure(money(value)).width)
+        .reduce(math.max);
+    final cap = width * .35;
+    while (tk != null && widest > cap - 8 && labelSize > 8) {
+      labelSize -= .5;
+      widest = ticks
+          .map((value) => measure(money(value)).width)
+          .reduce(math.max);
+    }
+    final gutter = tk == null ? 0.0 : math.min(widest + 8, cap);
+    double plotX(double fraction) => gutter + fraction * (width - gutter);
+
+    void label(String text, double x, double y) {
+      final painter = measure(text);
       painter.paint(
         canvas,
         Offset(x.clamp(0, math.max(0, width - painter.width)), y),
@@ -348,13 +415,7 @@ class _TrendPainter extends CustomPainter {
     final grid = Paint()
       ..color = tk?.gridLine ?? Colors.blueGrey.withValues(alpha: .3)
       ..strokeWidth = 1;
-    for (final value in {
-      low,
-      high,
-      0,
-      low + (high - low) ~/ 3,
-      low + 2 * (high - low) ~/ 3,
-    }) {
+    for (final value in ticks) {
       final at = y(value);
       for (double x = 0; x < width; x += 7) {
         canvas.drawLine(
@@ -363,13 +424,23 @@ class _TrendPainter extends CustomPainter {
           grid,
         );
       }
-      label(money(value), 4, math.max(0, at - 16));
+    }
+    // Keep zero and the bounds ahead of intermediate ticks when labels
+    // collide. Each distinct value still has a grid line.
+    final placedYs = <double>[];
+    for (final value in {0, ...ticks}) {
+      final at = math.max(0.0, y(value) - 16);
+      if (tk != null && placedYs.any((placed) => (placed - at).abs() < 14)) {
+        continue;
+      }
+      placedYs.add(at);
+      label(money(value), 4, at);
     }
     for (var i = 1; i < 4; i++) {
       for (double yy = top; yy < bottom; yy += 7) {
         canvas.drawLine(
-          Offset(width * i / 4, yy),
-          Offset(width * i / 4, math.min(yy + 2, bottom)),
+          Offset(plotX(i / 4), yy),
+          Offset(plotX(i / 4), math.min(yy + 2, bottom)),
           grid,
         );
       }
@@ -389,65 +460,43 @@ class _TrendPainter extends CustomPainter {
         );
       }
     }
-    final path = Path()..moveTo(left, y(0));
+    final path = Path()..moveTo(gutter, y(0));
     final elapsed = entries.last.start
         .difference(entries.first.start)
         .inMicroseconds;
     for (var i = 0; i < entries.length; i++) {
-      final x = sessionAxis || elapsed <= 0
-          ? (i + 1) * width / entries.length
-          : entries[i].start.difference(entries.first.start).inMicroseconds /
-                elapsed *
-                width;
+      final x = plotX(
+        sessionAxis || elapsed <= 0
+            ? (i + 1) / entries.length
+            : entries[i].start.difference(entries.first.start).inMicroseconds /
+                  elapsed,
+      );
       path.lineTo(x, y(values[i + 1]));
     }
     if (fill) {
       final area = Path.from(path)
         ..lineTo(width, y(0))
-        ..lineTo(0, y(0))
+        ..lineTo(gutter, y(0))
         ..close();
       canvas.drawPath(
         area,
-        Paint()
-          ..shader = tk == null
-              ? const LinearGradient(
+        tk == null
+            ? (Paint()
+                ..shader = const LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [Color(0x6049afd0), Color(0x1049afd0)],
-                ).createShader(Rect.fromLTWH(0, top, width, bottom - top))
-              : LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [tk.chartArea, tk.chartArea.withValues(alpha: 0)],
-                ).createShader(Rect.fromLTWH(0, top, width, bottom - top)),
+                ).createShader(Rect.fromLTWH(0, top, width, bottom - top)))
+            : (Paint()..color = tk.chartArea),
       );
     }
-    if (tk != null) {
-      // Large white cumulative line with a cyan glow (CONVERGED §5).
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = glassAccent.withValues(alpha: .30)
-          ..strokeWidth = 4
-          ..style = PaintingStyle.stroke
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
-      );
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = tk.chartLine
-          ..strokeWidth = 2.5
-          ..style = PaintingStyle.stroke,
-      );
-    } else {
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = const Color(0xffeef4f6)
-          ..strokeWidth = 1.8
-          ..style = PaintingStyle.stroke,
-      );
-    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = tk?.chartLine ?? const Color(0xffeef4f6)
+        ..strokeWidth = tk == null ? 1.8 : 2.5
+        ..style = PaintingStyle.stroke,
+    );
     final first = sessionAxis
         ? '0'
         : DateFormat('dd.MM.yyyy').format(entries.first.start);
