@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:sqflite/sqflite.dart';
@@ -6,6 +7,40 @@ import 'package:sqflite/sqflite.dart';
 import 'domain.dart';
 import 'import_format.dart';
 import 'repository.dart';
+
+/// Magic prefix of compressed import archive payloads. A self-describing
+/// envelope lets the reader distinguish new gzip payloads from legacy raw
+/// bytes without a schema change: first four bytes are 'LRZ1', then the
+/// gzip stream. sha256 metadata always hashes the ORIGINAL bytes, and the
+/// export archive format stays version 1.
+const _payloadMagic = <int>[0x4c, 0x52, 0x5a, 0x31]; // LRZ1
+
+bool _isMagic(List<int> bytes) =>
+    bytes.length >= _payloadMagic.length &&
+    bytes.sublist(0, _payloadMagic.length).join(',') ==
+        _payloadMagic.join(',');
+
+Uint8List _encodePayload(Uint8List bytes) => Uint8List.fromList([
+  ..._payloadMagic,
+  ...gzip.encode(bytes),
+]);
+
+Uint8List _decodePayload(List<int> stored) {
+  final bytes = Uint8List.fromList(stored);
+  if (_isMagic(bytes)) {
+    try {
+      return Uint8List.fromList(
+        gzip.decode(bytes.sublist(_payloadMagic.length)),
+      );
+    } on Exception {
+      throw const FormatException(
+        'Importarchiv beschädigt (entpacken fehlgeschlagen)',
+      );
+    }
+  }
+  // Legacy rows stored the raw source bytes without an envelope.
+  return bytes;
+}
 
 class ImportPreview {
   final ImportDocument document;
@@ -198,7 +233,7 @@ class ImportRepository {
       }
       await t.insert('migration_archive', {
         'id': id,
-        'payload': fresh.document.bytes,
+        'payload': _encodePayload(fresh.document.bytes),
         'metadata': jsonEncode({
           'status': 'imported',
           'createdAt': now,
@@ -231,7 +266,7 @@ class ImportRepository {
     if (rows.isEmpty) {
       throw const FormatException('Importarchiv nicht gefunden');
     }
-    return Uint8List.fromList((rows.single['payload'] as List).cast<int>());
+    return _decodePayload((rows.single['payload'] as List).cast<int>());
   }
 
   Future<void> rollback(String id) async {
@@ -319,7 +354,7 @@ class ImportRepository {
           'format': 'bankroll-tracker-import-archive',
           'version': 1,
           'sourceBase64': base64Encode(
-            (rows.single['payload'] as List).cast<int>(),
+            _decodePayload((rows.single['payload'] as List).cast<int>()),
           ),
           'metadata': jsonDecode(rows.single['metadata'] as String),
         }),

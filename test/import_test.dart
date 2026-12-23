@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -386,5 +387,234 @@ void main() {
     expect(await repo.state('preferences'), {'theme': 'before'});
     expect((await service.history()).single['status'], 'rolledBack');
     expect((await service.preview(doc)).additions.length, 1);
+  });
+  group('archive payload compression is lossless and backward compatible', () {
+    test('committed payloads are compressed, readable and exportable', () async {
+      final repo = await LedgerRepository.open(path: inMemoryDatabasePath);
+      addTearDown(repo.db.close);
+      final service = ImportRepository(repo);
+      final doc = document(envelope([sample()]));
+      final batch = await service.commit(await service.preview(doc));
+      // Round-trip: the decoded bytes are the original source file.
+      expect(await service.sourceBytes(batch), doc.bytes);
+      final archive = jsonDecode(utf8.decode(await service.archiveBytes(batch)));
+      expect(base64Decode(archive['sourceBase64']), doc.bytes);
+      expect(archive['format'], 'bankroll-tracker-import-archive');
+      expect(archive['version'], 1);
+      // The stored blob carries the self-describing magic and is smaller.
+      final stored = (await repo.db.query(
+        'migration_archive',
+        where: 'id=?',
+        whereArgs: [batch],
+      )).single['payload'] as List;
+      expect(stored.take(4).toList(), [0x4c, 0x52, 0x5a, 0x31]);
+      expect(stored.length, lessThan(doc.bytes.length));
+      // Re-import detection is unaffected by the envelope.
+      final repeat = await service.preview(doc);
+      expect(repeat.duplicates.length, 1);
+    });
+    test('legacy raw rows stay readable next to compressed rows', () async {
+      final repo = await LedgerRepository.open(path: inMemoryDatabasePath);
+      addTearDown(repo.db.close);
+      final service = ImportRepository(repo);
+      // Simulate a pre-upgrade archive row: raw source bytes, no envelope.
+      final legacyDoc = document(envelope([sample(id: 'legacy-row')]));
+      final legacyMeta = jsonEncode({
+        'status': 'imported',
+        'createdAt': DateTime.now().toUtc().toIso8601String(),
+        'sourceId': legacyDoc.sourceId,
+        'sourceName': legacyDoc.sourceName,
+        'sha256': legacyDoc.hash,
+        'currency': 'EUR',
+        'count': 1,
+        'effect': 0,
+        'records': [],
+        'definitions': [],
+        'snapshot': {
+          'definitions': [],
+          'entries': [],
+          'state': [],
+        },
+        'priorStatuses': {},
+        'coverage': legacyDoc.coverage,
+        'warnings': legacyDoc.warnings,
+      });
+      final legacyId = newId();
+      await repo.db.insert('migration_archive', {
+        'id': legacyId,
+        'payload': legacyDoc.bytes,
+        'metadata': legacyMeta,
+      });
+      expect(await service.sourceBytes(legacyId), legacyDoc.bytes);
+      final legacyArchive = jsonDecode(utf8.decode(await service.archiveBytes(legacyId)));
+      expect(base64Decode(legacyArchive['sourceBase64']), legacyDoc.bytes);
+      // A fresh commit alongside it is compressed and still readable.
+      final doc = document(envelope([sample()]));
+      final batch = await service.commit(await service.preview(doc));
+      expect(await service.sourceBytes(batch), doc.bytes);
+      expect(await service.sourceBytes(legacyId), legacyDoc.bytes);
+    });
+    test('corrupted compressed payloads fail loudly', () async {
+      final repo = await LedgerRepository.open(path: inMemoryDatabasePath);
+      addTearDown(repo.db.close);
+      final service = ImportRepository(repo);
+      final doc = document(envelope([sample()]));
+      final batch = await service.commit(await service.preview(doc));
+      await repo.db.execute(
+        'UPDATE migration_archive SET payload = ? WHERE id = ?',
+        [
+          // Magic + truncated garbage: not a valid gzip stream.
+          Uint8List.fromList(<int>[0x4c, 0x52, 0x5a, 0x31, 0x00, 0x01, 0x02]),
+          batch,
+        ],
+      );
+      await expectLater(service.sourceBytes(batch), throwsFormatException);
+      await expectLater(service.archiveBytes(batch), throwsFormatException);
+    });
+    test('legacy database reopens and its archive rows survive the upgrade', () async {
+      final dir = await Directory.systemTemp.createTemp('felt-ledger-import-migration-');
+      final path = '${dir.path}/legacy.db';
+      final legacy = await openDatabase(
+        path,
+        version: 1,
+        onCreate: (db, v) async {
+          await db.execute(
+            'CREATE TABLE definitions(id TEXT PRIMARY KEY, category TEXT NOT NULL, payload TEXT NOT NULL)',
+          );
+          await db.execute(
+            'CREATE TABLE entries(id TEXT PRIMARY KEY, bankroll TEXT NOT NULL REFERENCES definitions(id), payload TEXT NOT NULL)',
+          );
+          await db.execute(
+            'CREATE TABLE state(key TEXT PRIMARY KEY, payload TEXT NOT NULL)',
+          );
+          await db.execute(
+            'CREATE TABLE migration_archive(id TEXT PRIMARY KEY, payload BLOB NOT NULL, metadata TEXT NOT NULL)',
+          );
+          final id = newId();
+          await db.insert('definitions', {
+            'id': id,
+            'category': 'bankroll',
+            'payload': jsonEncode({
+              'id': id,
+              'name': 'Legacy Bankroll',
+              'currency': 'EUR',
+              'opening': 0,
+              'included': true,
+            }),
+          });
+        },
+      );
+      final legacyDoc = document(envelope([sample(id: 'legacy-upgrade')]));
+      await legacy.insert('migration_archive', {
+        'id': newId(),
+        'payload': legacyDoc.bytes,
+        'metadata': jsonEncode({
+          'status': 'imported',
+          'createdAt': DateTime.now().toUtc().toIso8601String(),
+          'sourceId': legacyDoc.sourceId,
+          'sourceName': legacyDoc.sourceName,
+          'sha256': legacyDoc.hash,
+          'currency': 'EUR',
+          'count': 1,
+          'effect': 0,
+          'records': [],
+          'definitions': [],
+          'snapshot': {'definitions': [], 'entries': [], 'state': []},
+          'priorStatuses': {},
+          'coverage': legacyDoc.coverage,
+          'warnings': legacyDoc.warnings,
+        }),
+      });
+      await legacy.close();
+      // Reopen through the real upgrade path (v1 -> v2).
+      final repo = await LedgerRepository.open(path: path);
+      addTearDown(repo.db.close);
+      expect((await repo.definitions('bankroll')).single['name'], 'Legacy Bankroll');
+      final service = ImportRepository(repo);
+      final rows = await repo.db.query('migration_archive');
+      expect(rows.single['payload'] as List, legacyDoc.bytes);
+      expect(await service.sourceBytes(rows.single['id'] as String), legacyDoc.bytes);
+      // A new commit on the upgraded database is compressed and readable.
+      final doc = document(envelope([sample()]));
+      final batch = await service.commit(await service.preview(doc));
+      expect(await service.sourceBytes(batch), doc.bytes);
+      await repo.db.close();
+      await dir.delete(recursive: true);
+    });
+    test('upgrade preserves entries, live state and settings, and adds players additively', () async {
+      final dir = await Directory.systemTemp.createTemp('felt-ledger-data-migration-');
+      final path = '${dir.path}/legacy.db';
+      final legacy = await openDatabase(
+        path,
+        version: 1,
+        onCreate: (db, v) async {
+          await db.execute(
+            'CREATE TABLE definitions(id TEXT PRIMARY KEY, category TEXT NOT NULL, payload TEXT NOT NULL)',
+          );
+          await db.execute(
+            'CREATE TABLE entries(id TEXT PRIMARY KEY, bankroll TEXT NOT NULL REFERENCES definitions(id), payload TEXT NOT NULL)',
+          );
+          await db.execute(
+            'CREATE TABLE state(key TEXT PRIMARY KEY, payload TEXT NOT NULL)',
+          );
+          await db.execute(
+            'CREATE TABLE migration_archive(id TEXT PRIMARY KEY, payload BLOB NOT NULL, metadata TEXT NOT NULL)',
+          );
+          final bank = newId();
+          await db.insert('definitions', {
+            'id': bank,
+            'category': 'bankroll',
+            'payload': jsonEncode({
+              'id': bank,
+              'name': 'Legacy Bankroll',
+              'currency': 'EUR',
+              'opening': 0,
+              'included': true,
+            }),
+          });
+          final entry = Entry({
+            'id': newId(),
+            'bankroll': bank,
+            'kind': kinds[0],
+            'currency': 'EUR',
+            'buyIn': 100000,
+            'cashOut': 120000,
+            'start': '2026-01-01T10:00:00',
+            'end': '2026-01-01T12:00:00',
+            'note': 'preserved',
+          });
+          await db.insert('entries', {
+            'id': entry.id,
+            'bankroll': bank,
+            'payload': jsonEncode(entry.data),
+          });
+          await db.insert('state', {
+            'key': 'preferences',
+            'payload': jsonEncode({'theme': 'dark', 'handsLive': 33}),
+          });
+          await db.insert('state', {
+            'key': 'live',
+            'payload': jsonEncode({...entry.data, 'id': newId()}),
+          });
+        },
+      );
+      await legacy.close();
+      // Reopen through the real upgrade path (v1 -> v2).
+      final repo = await LedgerRepository.open(path: path);
+      addTearDown(repo.db.close);
+      // The entry, its money and settings survive unchanged.
+      final e = (await repo.entries()).single;
+      expect(e.n('buyIn'), 100000);
+      expect(e.n('cashOut'), 120000);
+      expect(e.s('note'), 'preserved');
+      expect((await repo.state('preferences')), {'theme': 'dark', 'handsLive': 33});
+      expect((await repo.state('live'))['id'], isNotNull);
+      // The additive migration created the players table without touching data.
+      expect(await repo.players(), isEmpty);
+      final player = await repo.createPlayer('Migriert');
+      expect((await repo.players()).single.id, player.id);
+      await repo.db.close();
+      await dir.delete(recursive: true);
+    });
   });
 }
