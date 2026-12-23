@@ -448,12 +448,23 @@ class _ImportScreenState extends State<ImportScreen> {
                                       h['id'],
                                       snapshot['revision'],
                                     );
-                                    await DeviceServices.cancelReminder();
+                                    // The restore is committed; a failing
+                                    // reminder cancel must not mask it. Keep
+                                    // the success and warn in the notice
+                                    // instead of reporting an error.
+                                    var noticeText =
+                                        'Sicherungsstand wiederhergestellt.';
+                                    try {
+                                      await DeviceServices.cancelReminder();
+                                    } catch (_) {
+                                      noticeText +=
+                                          ' Erinnerung konnte nicht abgestellt werden.';
+                                    }
                                     await refresh();
                                     if (mounted) {
                                       setState(() {
                                         preview = null;
-                                        notice = 'Sicherungsstand wiederhergestellt.';
+                                        notice = noticeText;
                                       });
                                     }
                                   }),

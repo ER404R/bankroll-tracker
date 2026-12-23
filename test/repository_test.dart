@@ -167,6 +167,46 @@ void main() {
     await repo.db.close();
   });
   test(
+    'finishLive same-ID collision fails loudly while identical payload stays idempotent',
+    () async {
+      final repo = await LedgerRepository.open(path: inMemoryDatabasePath);
+      addTearDown(repo.db.close);
+      final bank = (await repo.definitions('bankroll')).first;
+      final live = Entry({
+        'id': newId(),
+        'bankroll': bank['id'],
+        'kind': kinds[0],
+        'start': '2026-01-01T10:00:00',
+        'end': '2026-01-01T11:00:00',
+        'buyIn': 100000,
+        'cashOut': 0,
+      });
+      // A stored entry already occupies the live session's ID with a
+      // conflicting payload.
+      await repo.saveEntry(
+        Entry({...live.data, 'cashOut': 50000, 'note': 'stored'}),
+      );
+      await repo.startLive(live);
+      await expectLater(repo.finishLive(live), throwsFormatException);
+      // The failed transaction preserved the stored entry and the live row.
+      final stored = (await repo.entries()).single;
+      expect(stored.n('cashOut'), 50000);
+      expect(stored.s('note'), 'stored');
+      expect((await repo.state('live'))['id'], live.id);
+      // The same ID with an identical payload finishes idempotently: no
+      // second row, the stored payload is untouched, the live row clears.
+      final matching = Entry({...live.data, 'cashOut': 50000, 'note': 'stored'});
+      await repo.setState('live', matching.data);
+      await repo.finishLive(matching);
+      expect((await repo.entries()).length, 1);
+      expect((await repo.entries()).single.s('note'), 'stored');
+      expect(await repo.state('live'), null);
+      // Repeating the finished finish changes nothing.
+      await repo.finishLive(matching);
+      expect((await repo.entries()).length, 1);
+    },
+  );
+  test(
     'game default edits preserve historic blind metrics, money and IDs',
     () async {
       final repo = await LedgerRepository.open(path: inMemoryDatabasePath);

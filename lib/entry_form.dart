@@ -119,16 +119,29 @@ class _EntryFormState extends State<EntryForm>
     final buyInForBackers = (d['buyIn'] as num?)?.toInt() ?? 0;
     for (final b in (d['stakingBackers'] as List? ?? const [])) {
       if (b is! Map) continue;
-      final shareBp = (b['shareBp'] as num?)?.toInt() ?? 0;
-      final amt =
-          (b['amount'] as num?)?.toInt() ??
-          (buyInForBackers > 0 ? buyInForBackers * shareBp ~/ 10000 : 0);
+      final shareBp = (b['shareBp'] as num?)?.toInt();
+      // Legacy rows without a stored amount derive it from the share. The
+      // stored amount/share must survive an untouched edit verbatim: the
+      // 2-decimal seed text cannot express historical 4-decimal precision,
+      // so an untouched row never re-parses its seed text on save.
+      final storedAmount = (b['amount'] as num?)?.toInt() ??
+          (buyInForBackers > 0 && shareBp != null
+              ? buyInForBackers * shareBp ~/ 10000
+              : null);
+      // Per-row keys this form does not edit stay on the row at save time.
+      final extra = Map<String, dynamic>.from(b)
+        ..remove('playerId')
+        ..remove('shareBp')
+        ..remove('amount');
+      final seed = widget.entry == null ? '' : moneyInput(storedAmount ?? 0);
       backerList.add(
         _BackerDraft(
           playerId: b['playerId']?.toString(),
-          amount: TextEditingController(
-            text: widget.entry == null ? '' : moneyInput(amt),
-          ),
+          amount: TextEditingController(text: seed),
+          initialText: seed,
+          storedAmount: storedAmount,
+          storedShareBp: shareBp,
+          extra: extra,
         ),
       );
     }
@@ -254,6 +267,18 @@ class _EntryFormState extends State<EntryForm>
   Json? get firstBankroll =>
       widget.bankrolls.isEmpty ? null : widget.bankrolls.first;
 
+  /// Canonical table sizes, plus a stored non-canonical choice: imported
+  /// entries may carry e.g. "6-Max", which the dropdown must offer so the
+  /// stored value renders, edits and saves without asserting or being
+  /// silently converted to a canonical size.
+  List<String> get tableSizeChoices {
+    const allowed = ['Heads-Up', 'Short-Handed', 'Full-Ring'];
+    final stored = d['tableSize']?.toString() ?? '';
+    return stored.isEmpty || allowed.contains(stored)
+        ? allowed
+        : [...allowed, stored];
+  }
+
   /// Text as first shown in the control, used to keep stored values for fields
   /// the user did not touch (see the money fields and reported duration).
   final initialText = <String, String>{};
@@ -357,7 +382,44 @@ class _EntryFormState extends State<EntryForm>
   /// Returns 0 when the buy-in is absent/zero so nothing divides by zero.
   int shareBpFor(int amt) {
     final buyIn = buyInValue();
-    return buyIn > 0 ? (amt * 10000 + buyIn ~/ 2) ~/ buyIn : 0;
+    return buyIn > 0 ? shareBpOf(amt, buyIn) : 0;
+  }
+
+  /// Rounded share in basis points of [amt] over a positive [buyIn].
+  int shareBpOf(int amt, int buyIn) => (amt * 10000 + buyIn ~/ 2) ~/ buyIn;
+
+  /// The buy-in control still holds its stored value (same rule as the money
+  /// fields at save time): backer shares derived from it stay as stored.
+  bool get buyInUntouched =>
+      widget.entry != null && controls['buyIn']!.text == initialMoney['buyIn'];
+
+  /// Backer row amount for save: an untouched row keeps its stored amount
+  /// verbatim (the rounded seed text must not erase historical precision),
+  /// a touched row re-parses the typed text — parser errors propagate as
+  /// they always did.
+  int saveBackerAmount(_BackerDraft b) =>
+      b.amountUntouched && b.storedAmount != null
+      ? b.storedAmount!
+      : amount(b.amount.text);
+
+  /// Backer row amount for display: same resolution, 0 on invalid text.
+  int displayBackerAmount(_BackerDraft b) {
+    if (b.amountUntouched && b.storedAmount != null) return b.storedAmount!;
+    try {
+      return amount(b.amount.text);
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// Backer share in basis points for display: an untouched row with an
+  /// untouched buy-in keeps its stored share; a buy-in or amount change
+  /// re-derives it from the original-precision amount.
+  int displayShareBp(_BackerDraft b) {
+    if (b.amountUntouched && buyInUntouched && b.storedShareBp != null) {
+      return b.storedShareBp!;
+    }
+    return shareBpFor(displayBackerAmount(b));
   }
 
   Widget playerDropdown(
@@ -396,7 +458,7 @@ class _EntryFormState extends State<EntryForm>
   }
 
   Widget backerRow(_BackerDraft b, int index) {
-    final shareBp = shareBpFor(tryAmount(b.amount.text));
+    final shareBp = displayShareBp(b);
     final amountField = TextField(
       key: ValueKey('backer-amount-$index'),
       controller: b.amount,
@@ -475,7 +537,7 @@ class _EntryFormState extends State<EntryForm>
   Widget beingStaked({bool settlement = false}) {
     final total = backerList.fold<int>(
       0,
-      (n, b) => n + shareBpFor(tryAmount(b.amount.text)),
+      (n, b) => n + displayShareBp(b),
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -926,15 +988,24 @@ class _EntryFormState extends State<EntryForm>
         var total = 0;
         final rows = <Json>[];
         for (final b in backerList) {
-          final amt = amount(b.amount.text);
+          final amt = saveBackerAmount(b);
           if (amt < 0) {
             throw const FormatException(
               'Staking-Betrag darf nicht negativ sein',
             );
           }
-          final bp = (amt * 10000 + buyInVal ~/ 2) ~/ buyInVal;
+          // Untouched rows keep their stored share; a buy-in or amount
+          // change re-derives it from the original-precision amount.
+          final bp = b.amountUntouched && buyInUntouched && b.storedShareBp != null
+              ? b.storedShareBp!
+              : shareBpOf(amt, buyInVal);
           total += bp;
-          rows.add({'playerId': b.playerId, 'shareBp': bp, 'amount': amt});
+          rows.add({
+            ...b.extra,
+            'playerId': b.playerId,
+            'shareBp': bp,
+            'amount': amt,
+          });
         }
         if (total > 10000) {
           throw const FormatException(
@@ -1287,11 +1358,7 @@ class _EntryFormState extends State<EntryForm>
                                   }.toList(),
                           ),
                           session
-                              ? dropdown('Tischgröße', 'tableSize', [
-                                  'Heads-Up',
-                                  'Short-Handed',
-                                  'Full-Ring',
-                                ])
+                              ? dropdown('Tischgröße', 'tableSize', tableSizeChoices)
                               : const SizedBox(),
                         ),
                         if (t != null && !widget.live) group('Zeit'),
@@ -1605,9 +1672,28 @@ class _EntryFormState extends State<EntryForm>
 }
 
 /// One editable backer row in the being-staked panel. The amount is a raw
-/// money string; the share in basis points is derived from the buy-in at save.
+/// money string; the share in basis points is derived from the buy-in at
+/// save. An untouched row keeps its stored amount/shareBp verbatim plus any
+/// per-row fields this form does not edit — the 2-decimal seed text cannot
+/// express historical precision and must never round it away. Rows added in
+/// this session carry no stored data and derive everything from the text.
 class _BackerDraft {
   String? playerId;
   final TextEditingController amount;
-  _BackerDraft({required this.playerId, required this.amount});
+  /// Seed text at init; a row whose text still equals this is untouched.
+  final String initialText;
+  final int? storedAmount;
+  final int? storedShareBp;
+  /// Per-row keys not edited here (legacy/future fields); kept on save.
+  final Json extra;
+  _BackerDraft({
+    required this.playerId,
+    required this.amount,
+    this.initialText = '',
+    this.storedAmount,
+    this.storedShareBp,
+    this.extra = const <String, dynamic>{},
+  });
+
+  bool get amountUntouched => amount.text == initialText;
 }

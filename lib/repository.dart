@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 
 import 'domain.dart';
 import 'game_label.dart';
+import 'import_format.dart';
 
 /// Player master data for the staking feature (B0). Only {id, name, archived}
 /// for now; no staking fields or entry kinds yet.
@@ -234,6 +235,12 @@ class LedgerRepository {
     });
   }
 
+  // Finishing stores the entry and clears the live state in one transaction.
+  // A repeated finish or a stale finish for another session is a no-op. An
+  // entry ID that is already stored only matches when its payload is
+  // identical, so a conflicting payload fails the transaction loudly and
+  // keeps both the stored entry and the live row instead of silently
+  // dropping the finished session.
   Future<void> finishLive(Entry e) async {
     e.validate();
     await db.transaction((t) async {
@@ -242,16 +249,28 @@ class LedgerRepository {
         where: 'key=?',
         whereArgs: ['live'],
       );
-      if (active.isEmpty ||
-          jsonDecode(active.first['payload'] as String) == null) {
-        return;
+      if (active.isEmpty) return;
+      final live = jsonDecode(active.first['payload'] as String);
+      if (live == null || live['id'] != e.id) return;
+      final existing = await t.query(
+        'entries',
+        where: 'id=?',
+        whereArgs: [e.id],
+      );
+      if (existing.isNotEmpty) {
+        if (canonicalJson(jsonDecode(existing.single['payload'] as String)) !=
+            canonicalJson(e.data)) {
+          throw const FormatException(
+            'Eintrag mit dieser ID existiert bereits; Abschluss abgebrochen, bestehender Eintrag und laufende Session bleiben erhalten.',
+          );
+        }
+      } else {
+        await t.insert('entries', {
+          'id': e.id,
+          'bankroll': e.bankroll,
+          'payload': jsonEncode(e.data),
+        });
       }
-      if (jsonDecode(active.first['payload'] as String)['id'] != e.id) return;
-      await t.insert('entries', {
-        'id': e.id,
-        'bankroll': e.bankroll,
-        'payload': jsonEncode(e.data),
-      }, conflictAlgorithm: ConflictAlgorithm.ignore);
       await t.delete('state', where: 'key=?', whereArgs: ['live']);
     });
   }

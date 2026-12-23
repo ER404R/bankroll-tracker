@@ -97,14 +97,21 @@ List<PlayerDealStat> playerDealStats(
     } else {
       final backers = (e.data['stakingBackers'] as List? ?? const []);
       if (backers.isEmpty) continue;
+      // One session counts once per player: duplicate rows for the same
+      // backer sum their investments but must not double-count the session
+      // or my result. Active and archived players resolve identically
+      // through the [players] list.
+      final counted = <String>{};
       for (final b in backers) {
         if (b is! Map) continue;
         final id = b['playerId']?.toString();
         if (id == null || id.isEmpty) continue;
         final s = stat(id);
         s.backerStake += (b['amount'] as num?)?.toInt() ?? 0;
-        s.backerDeals++;
-        s.backerMyResult += e.profit(truePerformance: truePerformance);
+        if (counted.add(id)) {
+          s.backerDeals++;
+          s.backerMyResult += e.profit(truePerformance: truePerformance);
+        }
       }
     }
   }

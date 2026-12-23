@@ -1205,23 +1205,20 @@ class _LedgerHomeState extends State<LedgerHome> {
 
   Widget home() {
     final now = DateTime.now();
-    final current = all
-        .where(
-          (e) =>
-              e.start.year == now.year &&
-              e.start.month == now.month &&
-              e.currency == reportCurrency,
-        )
-        .toList();
+    // One grouping pass serves both month comparisons instead of rescanning
+    // the full history per month; the current month also excludes future
+    // starts, matching the trend and reports (the prev month is always past).
+    final byMonth = <String, List<Entry>>{};
+    for (final e in all) {
+      if (e.currency != reportCurrency) continue;
+      (byMonth['${e.start.year}-${e.start.month}'] ??= <Entry>[]).add(e);
+    }
+    final current =
+        (byMonth['${now.year}-${now.month}'] ?? const <Entry>[])
+            .where((e) => !e.start.isAfter(now))
+            .toList();
     final prevDate = DateTime(now.year, now.month - 1);
-    final prev = all
-        .where(
-          (e) =>
-              e.start.year == prevDate.year &&
-              e.start.month == prevDate.month &&
-              e.currency == reportCurrency,
-        )
-        .toList();
+    final prev = byMonth['${prevDate.year}-${prevDate.month}'] ?? const <Entry>[];
     final a = totals(current), b = totals(prev);
     // The 3-month trend excludes future entries, matching reports.dart.
     final trend = all

@@ -220,48 +220,70 @@ class Entry {
 ///
 /// Timed break events carve out the breaks; they are parsed to instants first
 /// so mixed UTC/local offsets sort chronologically rather than lexicographically.
-/// The total play always equals [Entry.seconds] (the authoritative break-adjusted
-/// duration), so the union and non-union totals derive from the same intervals
-/// and agree for a single session.
+/// Every event is clipped to whole seconds inside [start, end] and merged, so
+/// stale events from an earlier edit — outside the bounds, overlapping or out
+/// of order — can never push play past the span. The total play always equals
+/// [Entry.seconds] (the authoritative break-adjusted duration, including
+/// reportedDurationSeconds), so the union and non-union totals derive from the
+/// same intervals and agree for a single session.
 List<List<DateTime>> playIntervals(Entry e) {
   final budget = e.seconds;
   if (budget <= 0) return <List<DateTime>>[];
-  final breaks = <List<DateTime>>[];
+  final spanSeconds = e.end.difference(e.start).inSeconds;
+  final clipped = <List<int>>[];
   for (final event in e.events) {
-    if (event['kind'] == 'break' && event['end'] != null) {
-      final at = DateTime.parse(event['at']);
-      final end = DateTime.parse(event['end']);
-      if (end.isAfter(at)) breaks.add([at, end]);
+    if (event['kind'] != 'break' || event['at'] == null || event['end'] == null) {
+      continue;
+    }
+    final at = DateTime.parse(event['at'] as String);
+    final end = DateTime.parse(event['end'] as String);
+    if (!end.isAfter(at)) continue;
+    // Clip to the session span; stale events left entirely outside or
+    // inverted by an edit drop out.
+    final from = max(0, at.difference(e.start).inSeconds);
+    final to = min(spanSeconds, end.difference(e.start).inSeconds);
+    if (to > from) clipped.add([from, to]);
+  }
+  // Sort by start and merge overlapping spans so out-of-order or overlapping
+  // break edits cannot double-count break time.
+  clipped.sort((a, b) => a[0] != b[0] ? a[0] - b[0] : a[1] - b[1]);
+  final merged = <List<int>>[];
+  for (final c in clipped) {
+    if (merged.isNotEmpty && c[0] <= merged.last[1]) {
+      if (c[1] > merged.last[1]) merged.last[1] = c[1];
+    } else {
+      merged.add(c);
     }
   }
-  breaks.sort((a, b) => a[0].compareTo(b[0]));
   // Remove recorded break time capped at the authoritative breakSeconds
   // (span - budget), then trim any surplus from the tail, so total play
-  // always equals Entry.seconds. Union and non-union therefore agree even
-  // when recorded break events and the break field desync after an edit.
-  final targetBreak = e.end.difference(e.start).inSeconds - budget;
-  final intervals = <List<DateTime>>[];
-  var cursor = e.start;
-  var removed = 0;
-  for (final span in breaks) {
+  // always equals Entry.seconds and never exceeds the budget.
+  final targetBreak = spanSeconds - budget;
+  final intervals = <List<int>>[];
+  var cursor = 0, removed = 0;
+  for (final c in merged) {
     if (removed >= targetBreak) break;
-    final at = span[0].isBefore(cursor) ? cursor : span[0];
-    if (at.isAfter(cursor)) intervals.add([cursor, at]);
-    final want = span[1].difference(at).inSeconds;
-    final take = want < targetBreak - removed ? want : targetBreak - removed;
+    if (c[0] > cursor) intervals.add([cursor, c[0]]);
+    final take = min(c[1] - c[0], targetBreak - removed);
     removed += take;
-    cursor = at.add(Duration(seconds: take));
+    cursor = c[0] + take;
   }
-  if (cursor.isBefore(e.end)) {
-    var tailEnd = e.end;
+  if (cursor < spanSeconds) {
+    var tailEnd = spanSeconds;
     final surplus = targetBreak - removed;
     if (surplus > 0) {
-      tailEnd = tailEnd.subtract(Duration(seconds: surplus));
-      if (tailEnd.isBefore(cursor)) tailEnd = cursor;
+      tailEnd -= surplus;
+      if (tailEnd < cursor) tailEnd = cursor;
     }
-    if (tailEnd.isAfter(cursor)) intervals.add([cursor, tailEnd]);
+    if (tailEnd > cursor) intervals.add([cursor, tailEnd]);
   }
-  return intervals;
+  return [
+    for (final i in intervals)
+      [
+        e.start.add(Duration(seconds: i[0])),
+        e.start.add(Duration(seconds: i[1])),
+      ],
+  ];
 }
 
 class Totals {
@@ -288,10 +310,10 @@ class Totals {
   double get hours {
     var seconds = 0;
     if (!unionTime) {
+      // Non-union: each session contributes exactly its authoritative
+      // duration (breakSeconds / reportedDurationSeconds adjusted).
       for (final e in sessions) {
-        for (final i in playIntervals(e)) {
-          seconds += i[1].difference(i[0]).inSeconds;
-        }
+        seconds += e.seconds;
       }
       return seconds / 3600;
     }
@@ -341,12 +363,14 @@ class Totals {
 class EntryFilter {
   String? kind, location, game;
   DateTime? from, to;
+  /// [to] is inclusive of the whole day: the bound is the next *local*
+  /// calendar midnight, not +24h, so DST days (23h/25h) stay correct.
   bool matches(Entry e) =>
       (kind == null || matchesKind(e, kind!)) &&
       (location == null || e.s('location') == location) &&
       (game == null || e.s('game') == game) &&
       (from == null || !e.start.isBefore(from!)) &&
-      (to == null || e.start.isBefore(to!.add(const Duration(days: 1))));
+      (to == null || e.start.isBefore(DateTime(to!.year, to!.month, to!.day + 1)));
   EntryFilter copy() => EntryFilter()
     ..kind = kind
     ..location = location

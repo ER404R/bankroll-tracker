@@ -21,7 +21,8 @@ class _CaptureRepo extends LedgerRepository {
     ],
   };
   @override
-  Future<List<Json>> definitions(String category) async => defs[category] ?? [];
+  Future<List<Json>> definitions(String category) async =>
+      defs[category] ?? [];
   @override
   Future<void> saveEntry(Entry e) async {
     e.validate();
@@ -376,6 +377,113 @@ void main() {
     // The open deal stays visible as a count.
     expect(s.open, 1);
   });
+
+  test('playerDealStats counts a duplicate backer row once, summing investments', () {
+    const archivedBen = PlayerRef(id: 'p2', name: 'Ben', archived: true);
+    final entries = [
+      Entry({
+        'id': 'dup',
+        'kind': 'Turnier',
+        'buyIn': 1000000,
+        'cashOut': 2000000,
+        'soldBp': 5000,
+        'stakingBackers': [
+          {'playerId': 'p1', 'shareBp': 5000, 'amount': 500000},
+          // Duplicate row for the same player: investments sum, the session
+          // and my result count once.
+          {'playerId': 'p1', 'shareBp': 0, 'amount': 250000},
+          {'playerId': 'p2', 'shareBp': 0, 'amount': 0},
+        ],
+        'start': '2026-01-03T10:00:00',
+        'end': '2026-01-03T12:00:00',
+      }),
+    ];
+    final byId = {
+      for (final s in playerDealStats(const [_anna, archivedBen], entries))
+        s.player.id: s,
+    };
+    // One session backs Anna: not two. The 50,00 + 25,00 investments still
+    // sum, and my 50,00 result (base 100,00 at 50 % sold) counts once.
+    expect(byId['p1']!.backerDeals, 1);
+    expect(byId['p1']!.backerStake, 750000);
+    expect(byId['p1']!.backerMyResult, 500000);
+    // Archived players resolve and count identically.
+    expect(byId['p2']!.backerDeals, 1);
+    expect(byId['p2']!.backerMyResult, 500000);
+    expect(byId['p2']!.player.archived, isTrue);
+  });
+
+  Entry importedSizeEntry() => Entry({
+    'id': 'imported-size',
+    'kind': 'Cash Game',
+    'bankroll': 'bank',
+    'currency': 'EUR',
+    'location': 'loc',
+    'game': 'game',
+    'buyIn': 100000,
+    'cashOut': 120000,
+    'tableSize': '6-Max',
+    'start': '2026-03-01T10:00:00',
+    'end': '2026-03-01T12:00:00',
+  });
+
+  testWidgets(
+    'a non-canonical imported tableSize renders and saves unchanged',
+    (tester) async {
+      final repo = _CaptureRepo();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: EntryForm(
+              repo: repo,
+              bankrolls: await repo.definitions('bankroll'),
+              locations: [_loc],
+              games: [_game],
+              prefs: {},
+              embedded: true,
+              entry: importedSizeEntry(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // The stored choice renders instead of tripping the dropdown's
+      // exactly-one-item assertion.
+      expect(find.text('6-Max'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('inline-start')));
+      await tester.tap(find.byKey(const ValueKey('inline-start')));
+      await tester.pumpAndSettle();
+      expect(repo.saved.single.s('tableSize'), '6-Max');
+    },
+  );
+
+  testWidgets(
+    'a non-canonical tableSize dropdown still offers the canonical choices',
+    (tester) async {
+      final repo = _CaptureRepo();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: EntryForm(
+              repo: repo,
+              bankrolls: await repo.definitions('bankroll'),
+              locations: [_loc],
+              games: [_game],
+              prefs: {},
+              embedded: true,
+              entry: importedSizeEntry(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _selectDropdown(tester, const ValueKey('tableSize'), 'Full-Ring');
+      await tester.ensureVisible(find.byKey(const ValueKey('inline-start')));
+      await tester.tap(find.byKey(const ValueKey('inline-start')));
+      await tester.pumpAndSettle();
+      expect(repo.saved.single.s('tableSize'), 'Full-Ring');
+    },
+  );
 
   testWidgets(
     'staking-others: a player selection is required when players exist',

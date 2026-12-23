@@ -145,6 +145,148 @@ void main() {
     expect(Totals([e]).hours, e.seconds / 3600);
     expect(Totals([e], unionTime: true).hours, e.seconds / 3600);
   });
+  test('stale break events outside the session bounds cannot inflate play', () {
+    // Leftover 11:30-11:40 and 09:00-09:10 breaks from an earlier edit of a
+    // 10-11 session: clipped away entirely, play stays at the budget.
+    final e = fixture(
+      start: '2026-01-01T10:00:00',
+      end: '2026-01-01T11:00:00',
+      breaks: 600,
+    );
+    e.data['events'] = [
+      {'kind': 'break', 'at': '2026-01-01T11:30:00', 'end': '2026-01-01T11:40:00'},
+      {'kind': 'break', 'at': '2026-01-01T09:00:00', 'end': '2026-01-01T09:10:00'},
+    ];
+    final intervals = playIntervals(e);
+    expect(intervals.length, 1);
+    expect(intervals.single[0].isAtSameMomentAs(e.start), isTrue);
+    expect(intervals.single[1].difference(e.start).inSeconds, e.seconds);
+    expect(Totals([e]).hours, e.seconds / 3600);
+    expect(Totals([e], unionTime: true).hours, e.seconds / 3600);
+  });
+  test('overlapping and out-of-order breaks merge into one capped carve-out', () {
+    final e = fixture(
+      start: '2026-01-01T10:00:00',
+      end: '2026-01-01T12:00:00',
+      breaks: 1800,
+    );
+    e.data['events'] = [
+      {'kind': 'break', 'at': '2026-01-01T10:35:00', 'end': '2026-01-01T10:45:00'},
+      {'kind': 'break', 'at': '2026-01-01T10:20:00', 'end': '2026-01-01T10:30:00'},
+      {'kind': 'break', 'at': '2026-01-01T10:25:00', 'end': '2026-01-01T10:40:00'},
+    ];
+    final intervals = playIntervals(e);
+    // Merged break 10:20-10:45 (1500s) removed, 300s surplus trimmed from tail.
+    expect(intervals.length, 2);
+    expect(intervals[0][0].isAtSameMomentAs(e.start), isTrue);
+    expect(intervals[0][1].difference(e.start).inSeconds, 1200);
+    expect(intervals[1][0].difference(e.start).inSeconds, 2700);
+    expect(intervals[1][1].difference(e.start).inSeconds, 6900);
+    final total = intervals.fold(
+      0,
+      (s, i) => s + i[1].difference(i[0]).inSeconds,
+    );
+    expect(total, e.seconds);
+    expect(Totals([e]).hours, e.seconds / 3600);
+    expect(Totals([e], unionTime: true).hours, e.seconds / 3600);
+  });
+  test('reportedDurationSeconds is the authoritative budget in both totals', () {
+    final e = fixture(
+      start: '2026-01-01T10:00:00',
+      end: '2026-01-01T12:00:00',
+    );
+    e.data['reportedDurationSeconds'] = 5400;
+    e.data['events'] = [
+      {'kind': 'break', 'at': '2026-01-01T10:30:00', 'end': '2026-01-01T10:40:00'},
+      // Stale: starts after the session end.
+      {'kind': 'break', 'at': '2026-01-01T12:10:00', 'end': '2026-01-01T12:20:00'},
+    ];
+    final total = playIntervals(e).fold(
+      0,
+      (s, i) => s + i[1].difference(i[0]).inSeconds,
+    );
+    expect(e.seconds, 5400);
+    expect(total, e.seconds);
+    expect(Totals([e]).hours, e.seconds / 3600);
+    expect(Totals([e], unionTime: true).hours, e.seconds / 3600);
+  });
+  test('fractional-second live break times stay whole-second consistent', () {
+    final e = fixture(
+      start: '2026-01-01T10:00:00',
+      end: '2026-01-01T10:10:00',
+      breaks: 30,
+    );
+    e.data['events'] = [
+      {
+        'kind': 'break',
+        'at': '2026-01-01T10:02:00.500',
+        'end': '2026-01-01T10:02:30.750',
+      },
+    ];
+    final total = playIntervals(e).fold(
+      0,
+      (s, i) => s + i[1].difference(i[0]).inSeconds,
+    );
+    expect(total, e.seconds);
+    expect(Totals([e]).hours, e.seconds / 3600);
+    expect(Totals([e], unionTime: true).hours, e.seconds / 3600);
+  });
+  test('date filter to spans the whole to-day across DST transitions', () {
+    // Needs a real DST zone: 2026-03-29 (Berlin) is 23h, 2026-10-25 is 25h.
+    final dstDays =
+        DateTime(2026, 3, 30).difference(DateTime(2026, 3, 29)).inHours == 23 &&
+        DateTime(2026, 10, 26).difference(DateTime(2026, 10, 25)).inHours == 25;
+    if (!dstDays) return;
+    final fallBack = EntryFilter()..to = DateTime(2026, 10, 25);
+    expect(
+      fallBack.matches(
+        fixture(start: '2026-10-25T23:30:00', end: '2026-10-25T23:45:00'),
+      ),
+      isTrue,
+    );
+    expect(
+      fallBack.matches(
+        fixture(start: '2026-10-26T00:30:00', end: '2026-10-26T00:45:00'),
+      ),
+      isFalse,
+    );
+    final springForward = EntryFilter()..to = DateTime(2026, 3, 29);
+    expect(
+      springForward.matches(
+        fixture(start: '2026-03-29T23:30:00', end: '2026-03-29T23:45:00'),
+      ),
+      isTrue,
+    );
+    expect(
+      springForward.matches(
+        fixture(start: '2026-03-30T00:30:00', end: '2026-03-30T00:45:00'),
+      ),
+      isFalse,
+    );
+  });
+  test('stackPoints order events by instant, not ISO string, ties stable', () {
+    // 12:00+02:00 is 10:00Z, chronologically before 11:00Z even though its
+    // ISO string sorts later lexicographically.
+    final e = fixture(start: '2026-01-01T09:00:00Z', end: '2026-01-01T13:00:00Z');
+    e.data['events'] = [
+      {'kind': 'stack', 'at': '2026-01-01T11:00:00Z', 'value': 300000},
+      {'kind': 'stack', 'at': '2026-01-01T12:00:00+02:00', 'value': 500000},
+    ];
+    final points = stackPoints(e);
+    expect(points.length, 4);
+    expect(points[1].stack, 500000);
+    expect(points[2].stack, 300000);
+    expect(points[1].at.isBefore(points[2].at), isTrue);
+    // Same instant via different offsets: keep original index order.
+    final t = fixture();
+    t.data['events'] = [
+      {'kind': 'stack', 'at': '2026-01-01T12:00:00+02:00', 'value': 400000},
+      {'kind': 'stack', 'at': '2026-01-01T10:00:00Z', 'value': 600000},
+    ];
+    final tied = stackPoints(t);
+    expect(tied[1].stack, 400000);
+    expect(tied[2].stack, 600000);
+  });
   test('stake normalization per session, sold shares, expenses', () {
     final a = fixture(buy: 100000, cash: 200000, rebuy: 0)
       ..data['bigBlind'] = 1000;

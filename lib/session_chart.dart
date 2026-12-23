@@ -32,7 +32,12 @@ List<StackPoint> stackPoints(
   final rebuyShare = stakingRebuyShare(entry);
   final indexed = entry.events.asMap().entries.toList()
     ..sort((a, b) {
-      final c = a.value['at'].compareTo(b.value['at']) as int;
+      // Order by the actual instant, not the ISO string: mixed UTC/local
+      // offsets would sort lexicographically in the wrong order. Ties keep
+      // the original index order.
+      final c = DateTime.parse(a.value['at'] as String).compareTo(
+        DateTime.parse(b.value['at'] as String),
+      );
       return c == 0 ? a.key.compareTo(b.key) : c;
     });
   final events = indexed.map((e) => e.value);
